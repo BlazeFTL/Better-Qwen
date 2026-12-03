@@ -1,0 +1,74 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (e.g. 1.1)"
+        required: true
+        default: "1.0"
+      release:
+        description: "Publish a GitHub release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Bundle JS
+        run: node scripts/build-js.js
+
+      - name: Resolve version
+        id: v
+        env:
+          VERSION_IN: ${{ inputs.version }}
+        run: |
+          VERSION="${VERSION_IN:-1.0}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          CODE: ${{ github.run_number }}
+        run: gradle assembleRelease -PappVersion="$VERSION" -PappCode="$CODE" --no-daemon
+
+      - name: Rename APK
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: cp app/build/outputs/apk/release/app-release.apk "BetterQwen-$VERSION.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BetterQwen
+          path: BetterQwen-*.apk
+
+      - name: Release
+        if: github.event_name == 'push' || inputs.release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}-${{ github.run_number }}
+          name: Better Qwen ${{ steps.v.outputs.version }}
+          files: BetterQwen-*.apk
