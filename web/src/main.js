@@ -9,6 +9,7 @@
   }
   function start() {
     if (!document.documentElement) return setTimeout(start, 10);
+    BQ.blocker.init();
     let raf = 0;
     new MutationObserver(() => {
       cancelAnimationFrame(raf);

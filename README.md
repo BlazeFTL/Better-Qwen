@@ -11,6 +11,8 @@ Android app for [chat.qwen.ai](https://chat.qwen.ai/) with an extra **+** menu i
 - **Other:** ZIP / multiple files, GitLab, Codeberg, HuggingFace repos.
 - **Attach as File / Text:** attach a file or insert into the message box.
 - Native file chooser, voice input permission, file downloads.
+- **Element blocker:** icon in the top-right of the header. Tap it, tap any element, then edit the selector, step through parent / child / sibling elements, **Preview** and **Create**. The panel is draggable, can be minimized, and works with the sidebar and the upload sheet open. **Rules** lists, toggles and deletes saved rules.
+- **Speed:** trackers are blocked natively (`Blocklist.kt`), static Qwen assets are cached on disk (`AssetCache.kt`), the app download banner is hidden, and Back at the root sends the app to the background so it reopens instantly.
 
 ## Build
 
@@ -18,5 +20,6 @@ Push to `main`, or run **Build and release** from the Actions tab and set a vers
 
 ## Notes
 
-- Release builds are signed with the key in `keystore/ftl.jks`, so updates install over older builds.
+- Release builds are signed with the key in `keystore/ftl.jks`, so updates install over older builds. The workflow prints the signing certificate fingerprint in the job summary; it is identical on every build.
+- If login captcha breaks, remove the `g.alicdn.com` `/AWSC/` entry in `Blocklist.kt`.
 - Google sign-in may be blocked inside a WebView. Use email or GitHub login.

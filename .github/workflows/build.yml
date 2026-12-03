@@ -55,6 +55,12 @@ jobs:
           CODE: ${{ github.run_number }}
         run: gradle assembleRelease -PappVersion="$VERSION" -PappCode="$CODE" --no-daemon
 
+      - name: Verify signing key
+        run: |
+          test -f keystore/ftl.jks
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -E "certificate DN|SHA-256" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Rename APK
         env:
           VERSION: ${{ steps.v.outputs.version }}

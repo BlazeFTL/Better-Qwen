@@ -40,3 +40,7 @@ html.dark .bq-btn{background:rgba(255,255,255,.12)}
 #bq-toast{position:fixed;left:50%;bottom:96px;z-index:2147483200;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:12px;background:#1d1d1f;color:#fff;font-size:13px;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .2s;word-break:break-word}
 #bq-toast.show{opacity:1}
 #bq-toast.bq-err{background:#d93025}
+.share-logo-content{display:none!important}
+html{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
+body{touch-action:manipulation}
+*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}

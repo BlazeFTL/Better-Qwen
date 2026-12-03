@@ -32,6 +32,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
+import java.net.InetAddress
 
 class MainActivity : AppCompatActivity() {
 
@@ -85,6 +86,15 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        Thread {
+            for (h in arrayOf("chat.qwen.ai", "assets.alicdn.com", "auth.qwen.ai")) {
+                try {
+                    InetAddress.getByName(h)
+                } catch (e: Exception) {
+                }
+            }
+        }.start()
+
         bridge = Bridge(this, web)
         script = assets.open("bq.js").bufferedReader().use { it.readText() }.replace("__BQ_TOKEN__", bridge.token)
 
@@ -97,6 +107,8 @@ class MainActivity : AppCompatActivity() {
         s.setSupportMultipleWindows(false)
         s.setSupportZoom(false)
         s.builtInZoomControls = false
+        s.safeBrowsingEnabled = false
+        web.setBackgroundColor(ContextCompat.getColor(this, R.color.bg))
         s.userAgentString = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, false)
@@ -200,12 +212,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) {
-                    web.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
+                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
             }
         })
 

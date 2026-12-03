@@ -125,20 +125,29 @@ class Bridge(private val activity: MainActivity, private val web: WebView) {
         }.start()
     }
 
+    private val cache = AssetCache(activity.applicationContext)
+
     fun intercept(req: WebResourceRequest): WebResourceResponse? {
         val u = req.url
-        if (u.host != "chat.qwen.ai") return null
-        val p = u.path ?: return null
-        if (!p.startsWith("/__bq/")) return null
-        if (req.method != "GET" || u.getQueryParameter("t") != token) return deny()
-        return when (p) {
-            "/__bq/fetch" -> proxy(u)
-            "/__bq/file" -> localFile(u)
-            else -> deny()
+        if (u.host == "chat.qwen.ai") {
+            val p = u.path ?: ""
+            if (p.startsWith("/__bq/")) {
+                if (req.method != "GET" || u.getQueryParameter("t") != token) return deny()
+                return when (p) {
+                    "/__bq/fetch" -> proxy(u)
+                    "/__bq/file" -> localFile(u)
+                    else -> deny()
+                }
+            }
         }
+        if (!req.isForMainFrame && Blocklist.blocked(u)) return blocked()
+        return cache.serve(req)
     }
 
     private fun empty(): InputStream = ByteArrayInputStream(ByteArray(0))
+
+    private fun blocked(): WebResourceResponse =
+        WebResourceResponse("text/plain", "utf-8", 403, "Blocked", mapOf("Cache-Control" to "no-store"), empty())
 
     private fun deny(): WebResourceResponse =
         WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), empty())
