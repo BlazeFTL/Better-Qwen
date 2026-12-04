@@ -52,8 +52,23 @@ class MainActivity : AppCompatActivity() {
     private var cameraFail: (() -> Unit)? = null
 
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
+        val cb = fileCallback
         fileCallback = null
+        val uris = WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)
+        if (cb != null) {
+            if (uris == null || uris.size < 2) {
+                cb.onReceiveValue(uris)
+            } else {
+                bridge.toast("Attaching ${uris.size} files")
+                val json = bridge.describe(uris.toList())
+                val tok = JSONObject.quote(bridge.token)
+                web.evaluateJavascript(
+                    "(function(){try{return !!(window.__bqPicked&&window.__bqPicked($json,$tok))}catch(e){return false}})()"
+                ) { res ->
+                    if (res == "true") cb.onReceiveValue(null) else cb.onReceiveValue(uris)
+                }
+            }
+        }
     }
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
