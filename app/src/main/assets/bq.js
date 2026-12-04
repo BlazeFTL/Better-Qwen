@@ -1250,6 +1250,296 @@
   );
 })();
 
+(function boot() {
+  'use strict';
+  if (!document.documentElement) return setTimeout(boot, 10);
+
+  const ZOOM = 0.73;
+  const THUMB = 88;
+  const GAP = 8;
+  const RADIUS = 12;
+
+  const n = v => (v / ZOOM).toFixed(2);
+  const INV = (1 / ZOOM).toFixed(4);
+
+  const css = `
+.chat-response-message-render-flow{zoom:${ZOOM}}
+.chat-user-message-container{zoom:${ZOOM}}
+.chat-response-message-render-flow pre.qwen-markdown-code,.chat-user-message-container pre.qwen-markdown-code{zoom:${INV}}
+html.mobile .chat-user-message-container .chat-user-message,.chat-user-message-container .chat-user-message-wrapper .chat-user-message{max-width:none!important}
+.chat-user-message-container .chat-user-message-wrapper>.md-text-select{max-width:85%}
+
+.chat-user-message-container .chat-user-message-files{flex-direction:row!important;flex-wrap:wrap!important;justify-content:flex-end!important;align-items:flex-end!important;gap:${n(GAP)}px!important}
+.chat-user-message-files [class*="file-message-image"]{flex:0 0 auto;box-sizing:border-box;width:${n(THUMB)}px!important;height:${n(THUMB)}px!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;border-radius:${n(RADIUS)}px;overflow:hidden}
+.chat-user-message-files [class*="file-message-image"] .qwen-image,.chat-user-message-files [class*="file-message-image"] .qwen-image-content,.chat-user-message-files [class*="file-message-image"] .qwen-markdown-image,.chat-user-message-files [class*="file-message-image"] .qwen-markdown-image-content,.chat-user-message-files [class*="file-message-image"] .ant-image{width:100%!important;height:100%!important;max-width:none!important}
+.chat-user-message-files [class*="file-message-image"] img{width:100%!important;height:100%!important;object-fit:cover}
+.chat-user-message-files [class*="file-message-document"]{flex:0 0 100%;display:flex;justify-content:flex-end}
+.chat-user-message-files [class*="file-message-document"] .fileitem-main{width:auto!important;max-width:100%}
+
+.response-message-footer .qwen-chat-package-comp-new-action-control-icons{flex:1 1 auto;margin-left:-9px!important}
+.response-message-footer .qwen-chat-package-comp-new-action-control-container{width:39px!important;height:36px!important}
+.response-message-footer .qwen-chat-package-comp-new-action-control-icon{font-size:18px!important}
+.response-message-footer .ftl-act-copy{order:1}
+.response-message-footer .ftl-act-voice{order:2}
+.response-message-footer .ftl-act-good{order:3}
+.response-message-footer .ftl-act-bad{order:4}
+.response-message-footer .qwen-chat-package-comp-new-action-control-container-share{order:5}
+.response-message-footer .qwen-chat-package-comp-new-action-more-popover{order:6}
+.response-message-footer .qwen-chat-package-comp-new-action-control-container-regenerate{order:7;margin-left:auto!important}
+body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;pointer-events:none!important;transition:none!important;animation:none!important}
+`;
+
+  const style = document.createElement('style');
+  style.id = 'bq-chatui-style';
+  style.textContent = css;
+  const attach = () => (document.head || document.documentElement).appendChild(style);
+  attach();
+  new MutationObserver(() => {
+    if (!style.isConnected) attach();
+  }).observe(document.documentElement, { childList: true });
+
+  const ACTS = [
+    ['copy', 'Copy', 'appicon-copy', /^copy$/i],
+    ['voice', 'Read aloud', 'appicon-soundOn', /^(read aloud|stop)/i],
+    ['good', 'Good response', 'appicon-thumbsUp', /^good/i],
+    ['bad', 'Bad response', 'appicon-thumbsDown', /^bad/i]
+  ];
+
+  const svg = id =>
+    `<svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use href="#${id}" xlink:href="#${id}"></use></svg>`;
+
+  const inject = () => {
+    document
+      .querySelectorAll('.response-message-footer .qwen-chat-package-comp-new-action-control-icons')
+      .forEach(box => {
+        ACTS.forEach(([key, label, icon]) => {
+          if (box.querySelector(`.ftl-act-${key}`)) return;
+          const d = document.createElement('div');
+          d.setAttribute('role', 'button');
+          d.setAttribute('aria-label', label);
+          d.tabIndex = 0;
+          d.className = `qwen-chat-package-comp-new-action-control-container ftl-act ftl-act-${key}`;
+          d.innerHTML = `<span role="img" aria-hidden="true" class="anticon qwen-chat-package-comp-new-action-control-icon">${svg(icon)}</span>`;
+          box.appendChild(d);
+        });
+      });
+  };
+
+  let busy = false;
+
+  const run = (el, key) => {
+    if (busy) return;
+    const act = ACTS.find(a => a[0] === key);
+    const scope = el.closest('.response-message-footer-actions') || el.closest('.response-message-footer');
+    const more =
+      scope &&
+      (scope.querySelector('button[aria-label="More actions"]') ||
+        scope.querySelector('.qwen-chat-package-comp-new-action-more-popover button'));
+    if (!act || !more) return;
+    busy = true;
+    document.body.setAttribute('data-ftl-proxy', '1');
+    const finish = () => {
+      setTimeout(() => {
+        document.body.removeAttribute('data-ftl-proxy');
+        busy = false;
+      }, 350);
+    };
+    more.click();
+    const t0 = performance.now();
+    const tick = () => {
+      const items = document.querySelectorAll(
+        '.qwen-chat-package-comp-new-action-more-menu .qwen-chat-package-comp-new-action-more-operation-items'
+      );
+      if (items.length) {
+        const hit = Array.from(items).find(i => act[3].test((i.textContent || '').trim()));
+        if (hit) hit.click();
+        finish();
+        return;
+      }
+      if (performance.now() - t0 < 1500) requestAnimationFrame(tick);
+      else finish();
+    };
+    requestAnimationFrame(tick);
+  };
+
+  const keyOf = el => {
+    const c = Array.from(el.classList).find(x => x.startsWith('ftl-act-'));
+    return c ? c.slice(8) : '';
+  };
+
+  document.addEventListener(
+    'click',
+    e => {
+      const el = e.target.closest && e.target.closest('.ftl-act');
+      if (!el) return;
+      e.preventDefault();
+      e.stopPropagation();
+      run(el, keyOf(el));
+    },
+    true
+  );
+
+  document.addEventListener(
+    'keydown',
+    e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const el = e.target.closest && e.target.closest('.ftl-act');
+      if (!el) return;
+      e.preventDefault();
+      run(el, keyOf(el));
+    },
+    true
+  );
+
+  let raf = 0;
+  new MutationObserver(() => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      inject();
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
+  inject();
+})();
+
+(function boot() {
+  'use strict';
+  if (!document.documentElement) return setTimeout(boot, 10);
+
+  const LINES = 12;
+  const PAD = 10;
+
+  const EXP = '<path d="M14 4h6v6"/><path d="M10 20H4v-6"/><path d="M20 4l-7 7"/><path d="M4 20l7-7"/>';
+  const COL = '<path d="M20 10h-6V4"/><path d="M4 14h6v6"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>';
+  const SANS = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+
+  const css = `
+pre.qwen-markdown-code[data-ftl="1"]{--ftl-line:var(--line-border,#e6e6e8);position:relative;width:100%;margin:12px 0!important;border:1px solid var(--ftl-line);border-radius:12px;overflow:hidden;background:var(--background-primary,#fff);scroll-margin-top:72px}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-header-wrapper{position:static!important;top:auto!important;padding:0!important;margin:0!important;background:transparent!important}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-header-wrapper+.qwen-markdown-code-body{margin-top:0!important}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-header{height:48px!important;box-sizing:border-box;padding:0 16px!important;border:0!important;border-bottom:1px solid var(--ftl-line)!important;border-radius:0!important;font:400 14px/20px ${SANS}!important;letter-spacing:normal;color:var(--text-primary,#1a1a1a)!important;background:var(--background-option,#f7f7f8)!important}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-header-actions{gap:20px!important;align-items:center}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-header-actions .anticon{font-size:20px!important}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-header-action-item{width:20px!important;height:20px!important;min-width:0!important;padding:0!important;color:var(--text-secondary,#595959)!important}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-collapse-btn{display:none!important}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-body{box-sizing:border-box;border:0!important;border-radius:0!important;padding:${PAD}px 12px ${PAD}px 0!important;background:var(--background-primary,#fff)!important}
+pre.qwen-markdown-code[data-ftl="1"] .qwen-markdown-code-body-streaming code{padding-left:14px}
+pre.qwen-markdown-code[data-ftl="1"]:not([data-ftl-open="1"]) .qwen-markdown-code-body{position:relative;max-height:var(--ftl-h,250px)!important;overflow:hidden!important}
+pre.qwen-markdown-code[data-ftl="1"]:not([data-ftl-open="1"]) .qwen-markdown-code-horizontal-scroll-proxy{display:none!important}
+pre.qwen-markdown-code[data-ftl-long="1"]:not([data-ftl-open="1"]) .qwen-markdown-code-body::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(to bottom,transparent,var(--background-primary,#fff));pointer-events:none;z-index:5}
+.ftl-btn{display:none;width:20px;height:20px;padding:0;margin:0;border:0;background:none;color:var(--text-secondary,#595959);cursor:pointer;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent}
+.ftl-btn svg{display:block;width:20px;height:20px}
+.ftl-btn span{display:flex;line-height:0}
+.ftl-btn .ftl-i2{display:none}
+pre.qwen-markdown-code[data-ftl-long="1"] .ftl-btn{display:inline-flex}
+pre.qwen-markdown-code[data-ftl-open="1"] .ftl-btn .ftl-i1{display:none}
+pre.qwen-markdown-code[data-ftl-open="1"] .ftl-btn .ftl-i2{display:flex}
+.ftl-more{display:none;height:44px;box-sizing:border-box;text-align:center;font:400 14px/44px ${SANS};letter-spacing:normal;white-space:normal;color:var(--text-secondary,#595959);background:var(--background-primary,#fff);cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.ftl-more::before{content:"View all"}
+pre.qwen-markdown-code[data-ftl-open="1"] .ftl-more{border-top:1px solid var(--ftl-line)}
+pre.qwen-markdown-code[data-ftl-open="1"] .ftl-more::before{content:"Show less"}
+pre.qwen-markdown-code[data-ftl-long="1"] .ftl-more{display:block}
+`;
+
+  const style = document.createElement('style');
+  style.id = 'bq-codeblock-style';
+  style.textContent = css;
+  const attach = () => (document.head || document.documentElement).appendChild(style);
+  attach();
+  new MutationObserver(() => {
+    if (!style.isConnected) attach();
+  }).observe(document.documentElement, { childList: true });
+
+  const icon = d =>
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+
+  const makeBtn = () => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ftl-btn';
+    b.setAttribute('data-ftl-toggle', '');
+    b.setAttribute('aria-label', 'Expand code');
+    b.innerHTML = `<span class="ftl-i1">${icon(EXP)}</span><span class="ftl-i2">${icon(COL)}</span>`;
+    return b;
+  };
+
+  const makeMore = () => {
+    const d = document.createElement('div');
+    d.className = 'ftl-more';
+    d.setAttribute('data-ftl-toggle', '');
+    d.setAttribute('role', 'button');
+    d.setAttribute('aria-label', 'Toggle code');
+    return d;
+  };
+
+  const lineHeight = body => {
+    const ln = body.querySelector('.view-line');
+    if (ln) {
+      const h = ln.getBoundingClientRect().height;
+      if (h > 8) return h;
+    }
+    const code = body.querySelector('code');
+    if (code) {
+      const v = parseFloat(getComputedStyle(code).lineHeight);
+      if (v > 8) return v;
+    }
+    return 20;
+  };
+
+  const scan = () => {
+    document.querySelectorAll('pre.qwen-markdown-code').forEach(pre => {
+      const body = pre.querySelector(':scope > .qwen-markdown-code-body');
+      const actions = pre.querySelector('.qwen-markdown-code-header-actions');
+      if (!body || !actions) return;
+      if (body.classList.contains('mermaid')) return;
+      if (pre.closest('.artifact-content, .code-interpreter')) return;
+
+      if (pre.dataset.ftl !== '1') pre.dataset.ftl = '1';
+      if (!actions.querySelector('.ftl-btn')) actions.appendChild(makeBtn());
+      if (!pre.querySelector(':scope > .ftl-more')) pre.appendChild(makeMore());
+      if (pre.dataset.ftlOpen === '1' || pre.dataset.ftlLong === '1') return;
+
+      const lh = lineHeight(body);
+      pre.style.setProperty('--ftl-h', `${Math.round(PAD + (LINES - 0.4) * lh)}px`);
+      if (body.scrollHeight - body.clientHeight > 4) pre.dataset.ftlLong = '1';
+    });
+  };
+
+  let raf = 0;
+  const schedule = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      scan();
+    });
+  };
+
+  document.addEventListener(
+    'click',
+    e => {
+      const t = e.target.closest && e.target.closest('[data-ftl-toggle]');
+      if (!t) return;
+      const pre = t.closest('pre.qwen-markdown-code');
+      if (!pre) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const open = pre.dataset.ftlOpen === '1';
+      pre.dataset.ftlOpen = open ? '0' : '1';
+      pre.querySelectorAll('.ftl-btn').forEach(b => b.setAttribute('aria-label', open ? 'Expand code' : 'Collapse code'));
+      if (open) {
+        requestAnimationFrame(() => {
+          if (pre.getBoundingClientRect().top < 0) pre.scrollIntoView({ block: 'start' });
+        });
+      }
+    },
+    true
+  );
+
+  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  scan();
+})();
+
 (() => {
   const BQ = (globalThis.BQ = globalThis.BQ || {});
   const KEY = "bq:eb:rules";
