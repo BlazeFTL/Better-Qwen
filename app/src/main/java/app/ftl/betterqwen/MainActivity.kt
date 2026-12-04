@@ -52,6 +52,10 @@ class MainActivity : AppCompatActivity() {
     private var cameraOk: (() -> Unit)? = null
     private var cameraFail: (() -> Unit)? = null
 
+    private fun pickEnd(ok: Boolean) {
+        web.evaluateJavascript("(function(){try{window.__bqPickEnd&&window.__bqPickEnd($ok)}catch(e){}})()", null)
+    }
+
     private fun pickedUris(r: ActivityResult): Array<Uri>? {
         if (r.resultCode != RESULT_OK) return null
         val d = r.data ?: return null
@@ -71,8 +75,8 @@ class MainActivity : AppCompatActivity() {
         val cb = fileCallback
         fileCallback = null
         val uris = pickedUris(r)
-        if (uris != null && uris.size > 1) bridge.toast("${uris.size} files selected")
         cb?.onReceiveValue(uris)
+        pickEnd(uris != null)
     }
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -93,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         }
         fileCallback?.onReceiveValue(result)
         fileCallback = null
+        pickEnd(result != null)
     }
 
     private val webPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -163,6 +168,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             fileCallback?.onReceiveValue(null)
             fileCallback = null
+            pickEnd(false)
         }
     }
 

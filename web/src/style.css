@@ -368,3 +368,14 @@ button,
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+
+html.bq-pick .mode-selector-drawer {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+html.bq-pick .mode-selector-drawer,
+html.bq-pick .mode-selector-drawer * {
+  visibility: hidden !important;
+  transition: none !important;
+  animation: none !important;
+}
