@@ -11,9 +11,10 @@ Android app for [chat.qwen.ai](https://chat.qwen.ai/) with an extra **+** menu i
 - **Other:** ZIP / multiple files, GitLab, Codeberg, HuggingFace repos.
 - **Attach as File / Text:** attach a file or insert into the message box.
 - **Paste as file:** pasted text of 1000+ characters is attached as a `.txt` file.
+- **Native attachment strip:** attached images and files show in one horizontally scrolling row of compact cards (name, type icon, extension and size), like the Qwen app.
 - **Native chat look:** smaller chat text, copy / read aloud / like / dislike action row, compact image thumbnails, and code blocks collapsed by default; View all opens a fullscreen code view that Back closes.
 - Native file chooser, voice input permission, file downloads.
-- **Element blocker:** icon in the top-right of the header. Tap it, then tap any elements; the picker stays active while the panel is open. Edit the selector, jump to parent / child / sibling elements from the lists, **Preview** and **Create**. The panel is draggable, can be minimized, and works with the sidebar and the upload sheet open. **Rules** lists, toggles and deletes saved rules.
+- **Element blocker:** icon in the top-right of the header. Tap it, then tap any elements; the picker stays active while the panel is open. Edit the selector, browse the page as a scrollable **DOM tree** (tap a row to select it, tap the arrow to expand; red rows match the current selector) or switch to the **Selectors** tab, then **Preview** and **Create**. The panel is draggable, can be minimized, and works with the sidebar and the upload sheet open. **Rules** lists, toggles and deletes saved rules.
 - **Speed:** trackers are blocked natively (`Blocklist.kt`), static Qwen assets are cached on disk (`AssetCache.kt`), the app download banner is hidden, and Back closes the sidebar or the blocker panel first, then goes back, and at the root sends the app to the background so it reopens instantly.
 
 ## Build

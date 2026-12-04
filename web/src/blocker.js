@@ -3,7 +3,7 @@
   const KEY = "bq:eb:rules";
   const PAGE_EV = new Set(["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"]);
   const GATE_EV = [...PAGE_EV, "touchstart", "touchend"];
-  const st = { rules: [], all: true, open: false, min: false, rules_view: false, prev: false, moved: false, el: null, drag: null, vars: [], near: [] };
+  const st = { rules: [], all: true, open: false, min: false, rules_view: false, prev: false, moved: false, el: null, drag: null, vars: [], tab: "tree", exp: new WeakSet(), tree: [] };
 
   let host = null;
   let root = null;
@@ -26,7 +26,8 @@
     expand: ico('<path d="M6 15l6-6 6 6"/>'),
     close: ico('<path d="M6 6l12 12M18 6L6 18"/>'),
     eye: ico('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 17, 1.9),
-    check: ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 17, 2.2)
+    check: ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 17, 2.2),
+    caret: ico('<path d="M9 6l6 6-6 6"/>', 14, 2.4)
   };
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -146,23 +147,86 @@
     return out.map((s) => ({ s, n: count(s) }));
   }
 
-  function nearby(el) {
-    const list = [];
-    let p = el.parentElement;
-    const up = [];
-    while (p && p !== document.body && p !== document.documentElement && up.length < 7) {
-      up.push(p);
-      p = p.parentElement;
+  const SKIP = new Set(["script", "style", "link", "meta", "noscript", "template", "head", "title", "base", "bq-eb-host"]);
+  const HTML_NS = "http://www.w3.org/1999/xhtml";
+  const CAP = 120;
+
+  function kids(n) {
+    if (n.namespaceURI !== HTML_NS) return [];
+    return [...n.children].filter((c) => !SKIP.has(c.localName) && c !== host);
+  }
+
+  function expandTo(el) {
+    for (let p = el && el.parentElement; p; p = p.parentElement) st.exp.add(p);
+  }
+
+  function treeRow(n, d, i, kc, open, cur, hit) {
+    const id = n.id && n.id.length < 40 ? `<i class="ti">#${esc(n.id)}</i>` : "";
+    let cl = n.classList && n.classList.length ? "." + [...n.classList].join(".") : "";
+    if (cl.length > 56) cl = cl.slice(0, 55) + "\u2026";
+    let tx = "";
+    if (!kc) {
+      tx = (n.textContent || "").trim().replace(/\s+/g, " ");
+      if (!tx) tx = n.getAttribute("aria-label") || n.getAttribute("placeholder") || n.getAttribute("alt") || n.getAttribute("title") || "";
+      if (tx.length > 30) tx = tx.slice(0, 29) + "\u2026";
     }
-    up.reverse().forEach((n) => list.push({ g: "Parents", n }));
-    [...el.children].slice(0, 8).forEach((n) => list.push({ g: "Children", n }));
-    const sib = [];
-    let a = el.previousElementSibling;
-    for (let i = 0; a && i < 3; i++, a = a.previousElementSibling) sib.unshift(a);
-    a = el.nextElementSibling;
-    for (let i = 0; a && i < 3; i++, a = a.nextElementSibling) sib.push(a);
-    sib.forEach((n) => list.push({ g: "Siblings", n }));
-    return list;
+    const caret = kc
+      ? `<button type="button" class="tg${open ? " o" : ""}" data-a="ttog" data-i="${i}" aria-label="Expand or collapse">${SVG.caret}</button>`
+      : '<span class="tg"></span>';
+    return `<div class="tr${cur ? " cur" : ""}${hit && !cur ? " hit" : ""}${n === document.body ? " root" : ""}" data-a="tnode" data-i="${i}" style="padding-left:${4 + d * 10}px">${caret}<span class="tn">${esc(n.localName)}</span>${id}${cl ? `<span class="tcl">${esc(cl)}</span>` : ""}${kc ? `<span class="tk">${kc}</span>` : ""}${tx ? `<span class="tx">${esc(tx)}</span>` : ""}</div>`;
+  }
+
+  function renderTree(reveal) {
+    const box = $(".tree");
+    if (!box || st.min || !ta) return;
+    const sl = box.scrollTop;
+    const sx = box.scrollLeft;
+    const cur = st.el && st.el.isConnected ? st.el : null;
+    const path = new Set();
+    for (let p = cur; p; p = p.parentElement) path.add(p);
+    const hits = new Set(qsa(clean(ta.value)) || []);
+    const rows = [];
+    st.tree = [];
+    const walk = (n, d) => {
+      const ks = kids(n);
+      const open = ks.length > 0 && st.exp.has(n);
+      rows.push(treeRow(n, d, st.tree.push(n) - 1, ks.length, open, n === cur, hits.has(n)));
+      if (!open) return;
+      ks.slice(0, CAP).forEach((k) => walk(k, d + 1));
+      if (ks.length > CAP) {
+        rows.push(`<div class="more" style="padding-left:${34 + (d + 1) * 10}px">\u2026 ${ks.length - CAP} more</div>`);
+        const must = ks.slice(CAP).find((k) => path.has(k));
+        if (must) walk(must, d + 1);
+      }
+    };
+    walk(document.body, 0);
+    box.innerHTML = `<div class="tin">${rows.join("")}</div>`;
+    const row = reveal ? box.querySelector(".tr.cur") : null;
+    if (row) {
+      box.scrollTop = Math.max(0, row.offsetTop - (box.clientHeight - row.offsetHeight) / 2);
+      box.scrollLeft = Math.max(0, (parseInt(row.style.paddingLeft, 10) || 0) - 110);
+    } else if (reveal) {
+      box.scrollTop = 0;
+      box.scrollLeft = 0;
+    } else {
+      box.scrollTop = sl;
+      box.scrollLeft = sx;
+    }
+  }
+
+  function look(el) {
+    try {
+      let r = el.getBoundingClientRect();
+      if (r.width < 1 && r.height < 1) return;
+      if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) {
+        el.scrollIntoView({ block: "center", inline: "nearest" });
+        r = el.getBoundingClientRect();
+      }
+      if (!st.moved && panel) {
+        const pr = panel.getBoundingClientRect();
+        if (r.bottom > pr.top && r.top < pr.bottom && r.right > pr.left && r.left < pr.right) dock(el);
+      }
+    } catch {}
   }
 
   const clean = (s) => String(s || "").trim().replace(/^#{2}/, "").trim();
@@ -205,7 +269,7 @@ button:active{opacity:.65}
 .panel.min .body,.panel.min .rules{display:none}
 .rules[hidden],.body[hidden]{display:none}
 .hint{font-size:12.5px;color:var(--sub)}
-textarea{width:100%;min-height:62px;resize:none;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--sur);color:inherit;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none}
+textarea{width:100%;min-height:48px;resize:none;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--sur);color:inherit;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none}
 textarea:focus{border-color:var(--acc);background:var(--bg);box-shadow:0 0 0 3px var(--acc-s)}
 textarea.bad{border-color:var(--bad)}
 .meta{display:flex;align-items:center;gap:7px;min-height:18px;font-size:12.5px;color:var(--sub)}
@@ -224,8 +288,27 @@ textarea.bad{border-color:var(--bad)}
 .li.cur{background:var(--acc-s);color:var(--acc)}
 .li .s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .li .n{flex:none;padding:1px 8px;border-radius:999px;background:var(--sur);color:var(--sub);font-size:11px}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{max-width:100%;padding:6px 11px;border-radius:999px;background:var(--sur);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11.5px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.tabs[hidden],.pane[hidden]{display:none}
+.tabs{display:flex;gap:4px;padding:3px;border-radius:12px;background:var(--sur)}
+.tabs button{flex:1;height:30px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--sub)}
+.tabs button.on{background:var(--bg);color:var(--fg);box-shadow:0 1px 3px rgba(15,23,42,.14)}
+.tree{position:relative;max-height:min(200px,26vh);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.tin{display:inline-block;min-width:100%;padding:4px 0}
+.tr{display:flex;align-items:center;gap:6px;min-height:30px;padding-right:12px;white-space:nowrap;font:11.5px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;cursor:pointer}
+.tr:active{background:var(--sur)}
+.tr.cur{background:var(--acc-s)}
+.tr.hit{background:rgba(239,68,68,.09);box-shadow:inset 3px 0 0 #ef4444}
+.tr.root .tn{color:var(--sub)}
+.tg{flex:none;width:22px;height:26px;display:flex;align-items:center;justify-content:center;color:var(--sub)}
+.tg svg{transition:transform .12s}
+.tg.o svg{transform:rotate(90deg)}
+.tn{font-weight:700;color:var(--acc)}
+.ti{font-style:normal;color:#b45309}
+:host(.dk) .ti{color:#fbbf24}
+.tcl{color:var(--sub)}
+.tk{flex:none;padding:0 6px;border-radius:999px;background:var(--sur);color:var(--sub);font-size:10.5px;line-height:16px}
+.tx{color:var(--sub);font:italic 11.5px/1.2 system-ui,sans-serif}
+.more{padding:6px 12px;font-size:11.5px;color:var(--sub)}
 .rhead{display:flex;align-items:center;gap:10px}
 .rhead .lbl{flex:1;font-weight:600}
 .sw{flex:none;position:relative;width:44px;height:26px;border-radius:999px;background:var(--sur2)}
@@ -308,7 +391,7 @@ textarea.bad{border-color:var(--bad)}
     panel = document.createElement("div");
     panel.className = "panel";
     panel.innerHTML = `<div class="bar" data-drag><span class="t"><i>${SVG.target}</i>Element blocker</span><button type="button" class="pill" data-a="rules">Rules <span class="rc"></span></button><button type="button" class="ib" data-a="min" aria-label="Minimize">${SVG.minus}</button><button type="button" class="ib" data-a="close" aria-label="Close">${SVG.close}</button></div>
-<div class="body"><div class="hint"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" rows="2" placeholder="CSS selector"></textarea><div class="meta"></div><div class="row"><button type="button" class="btn" data-a="preview">${SVG.eye}Preview</button><button type="button" class="btn pri" data-a="create">${SVG.check}Create</button></div><div class="list"></div></div>
+<div class="body"><div class="hint"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" rows="2" placeholder="CSS selector"></textarea><div class="meta"></div><div class="row"><button type="button" class="btn" data-a="preview">${SVG.eye}Preview</button><button type="button" class="btn pri" data-a="create">${SVG.check}Create</button></div><div class="tabs"><button type="button" data-a="tab" data-t="tree">Tree</button><button type="button" data-a="tab" data-t="sel">Selectors</button></div><div class="pane pane-tree"><div class="tree"></div></div><div class="pane pane-sel" hidden></div></div>
 <div class="rules" hidden></div>`;
     root.appendChild(panel);
     ta = panel.querySelector("textarea");
@@ -320,7 +403,7 @@ textarea.bad{border-color:var(--bad)}
   function hint() {
     const h = $(".hint");
     if (!h) return;
-    h.textContent = st.el ? "Tap another element to change the selection." : "Tap any element on the page to select it.";
+    h.textContent = st.el ? "Tap the page or the tree to change the selection." : "Tap any element on the page to select it.";
     $('[data-a="preview"]').classList.toggle("on", st.prev);
     fab.classList.toggle("on", st.open);
   }
@@ -334,31 +417,28 @@ textarea.bad{border-color:var(--bad)}
     m.textContent = !sel ? "" : l ? (l.length ? l.length + (l.length === 1 ? " match" : " matches") : "No match") : "Invalid selector";
   }
 
-  function lists() {
+  function tabs() {
+    if (!panel) return;
+    const has = !!st.el;
+    panel.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === st.tab));
+    $(".tabs").hidden = !has;
+    $(".pane-tree").hidden = !has || st.tab !== "tree";
+    $(".pane-sel").hidden = !has || st.tab !== "sel";
+  }
+
+  function lists(reveal) {
+    if (!panel) return;
+    tabs();
+    if (!st.el || !st.tab) return;
+    if (st.tab === "tree") return renderTree(reveal);
     const el = st.el;
-    const box = $(".list");
-    if (!el) {
-      box.innerHTML = "";
-      return;
-    }
+    const box = $(".pane-sel");
     st.vars = variants(el);
-    st.near = nearby(el);
-    let h = '<div class="sec">Selectors</div><div class="sels">';
+    let h = '<div class="sels">';
     st.vars.forEach((v, i) => {
       h += `<button type="button" class="li${clean(ta.value) === v.s ? " cur" : ""}" data-a="var" data-i="${i}"><span class="s">${esc(v.s)}</span><span class="n">${v.n < 0 ? "?" : v.n}</span></button>`;
     });
-    h += "</div>";
-    let g = "";
-    st.near.forEach((x, i) => {
-      if (x.g !== g) {
-        if (g) h += "</div>";
-        g = x.g;
-        h += `<div class="sec">${g}</div><div class="chips">`;
-      }
-      h += `<button type="button" class="chip" data-a="node" data-i="${i}">${esc(simple(x.n))}</button>`;
-    });
-    if (g) h += "</div>";
-    box.innerHTML = h;
+    box.innerHTML = h + "</div>";
   }
 
   function paint() {
@@ -420,12 +500,14 @@ textarea.bad{border-color:var(--bad)}
 
   function select(el) {
     st.el = el;
+    expandTo(el);
+    if (kids(el).length) st.exp.add(el);
     const v = variants(el);
     const best = v.find((x) => x.n >= 1 && x.n <= 3) || v[v.length - 1];
     ta.value = best ? best.s : simple(el);
     if (st.prev) setPreview(check(clean(ta.value)).err ? "" : clean(ta.value));
     meta();
-    lists();
+    lists(true);
     hint();
     schedule();
   }
@@ -434,8 +516,13 @@ textarea.bad{border-color:var(--bad)}
     if (st.prev) setPreview(check(clean(ta.value)).err ? "" : clean(ta.value));
     meta();
     const l = qsa(clean(ta.value));
-    if (l && l.length && !l.includes(st.el)) st.el = l[0];
-    lists();
+    let moved = false;
+    if (l && l.length && !l.includes(st.el)) {
+      st.el = l[0];
+      expandTo(st.el);
+      moved = true;
+    }
+    lists(moved);
     schedule();
   }
 
@@ -447,7 +534,10 @@ textarea.bad{border-color:var(--bad)}
     panel.classList.remove("min");
     $(".body").hidden = false;
     $(".rules").hidden = true;
+    st.exp.add(document.body);
     syncRulesCount();
+    tabs();
+    lists(true);
     hint();
     schedule();
   }
@@ -457,6 +547,8 @@ textarea.bad{border-color:var(--bad)}
     st.prev = false;
     st.el = null;
     st.min = false;
+    st.exp = new WeakSet();
+    st.tree = [];
     setPreview("");
     if (panel) {
       panel.remove();
@@ -518,6 +610,7 @@ textarea.bad{border-color:var(--bad)}
       st.min = !st.min;
       panel.classList.toggle("min", st.min);
       node.innerHTML = st.min ? SVG.expand : SVG.minus;
+      if (!st.min) lists(true);
       return schedule();
     }
     if (a === "rules") return showRules(!st.rules_view);
@@ -533,7 +626,28 @@ textarea.bad{border-color:var(--bad)}
     }
     if (a === "create") return create();
     if (a === "var" && st.vars[i]) return setSel(st.vars[i].s);
-    if (a === "node" && st.near[i]) return select(st.near[i].n);
+    if (a === "tab") {
+      const t = node.dataset.t === "sel" ? "sel" : "tree";
+      st.tab = st.tab === t ? "" : t;
+      tabs();
+      return lists(true);
+    }
+    if (a === "ttog" && st.tree[i]) {
+      const n = st.tree[i];
+      if (st.exp.has(n)) st.exp.delete(n);
+      else st.exp.add(n);
+      return renderTree(false);
+    }
+    if (a === "tnode" && st.tree[i]) {
+      const n = st.tree[i];
+      if (n === document.body) return toast("Nothing to select there.", true);
+      if (st.prev) {
+        st.prev = false;
+        setPreview("");
+      }
+      select(n);
+      return look(n);
+    }
     if (a === "all") {
       st.all = !st.all;
       store();
@@ -560,7 +674,8 @@ textarea.bad{border-color:var(--bad)}
       const l = qsa(st.rules[i].s);
       if (l && l[0]) {
         st.el = l[0];
-        lists();
+        expandTo(st.el);
+        lists(true);
       }
     }
   }
