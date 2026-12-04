@@ -48,7 +48,7 @@
     }
     return false;
   }
-  globalThis.__bqBack = () => BQ.blocker.back() || BQ.ui.back() || closeSidebar();
+  globalThis.__bqBack = () => BQ.blocker.back() || BQ.ui.back() || (BQ.codeBack && BQ.codeBack()) || closeSidebar();
 
   function inject() {
     document.querySelectorAll(".message-input-right-button").forEach((c) => {
