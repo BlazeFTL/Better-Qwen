@@ -3,6 +3,7 @@ package app.ftl.betterqwen
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -10,6 +11,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -26,12 +28,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
+import java.io.File
 import java.net.InetAddress
 
 class MainActivity : AppCompatActivity() {
@@ -42,7 +46,10 @@ class MainActivity : AppCompatActivity() {
     private var script = ""
     private var docStart = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private var micRequest: PermissionRequest? = null
+    private var permRequest: PermissionRequest? = null
+    private var captureFile: File? = null
+    private var cameraOk: (() -> Unit)? = null
+    private var cameraFail: (() -> Unit)? = null
 
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
@@ -53,11 +60,92 @@ class MainActivity : AppCompatActivity() {
         if (uri == null) bridge.folderCancelled() else bridge.scanTree(uri)
     }
 
-    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val req = micRequest
-        micRequest = null
-        if (req != null) {
-            if (granted) req.grant(req.resources) else req.deny()
+    private val capture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val f = captureFile
+        captureFile = null
+        var result: Array<Uri>? = null
+        if (r.resultCode == RESULT_OK) {
+            if (f != null && f.length() > 0) {
+                result = arrayOf(FileProvider.getUriForFile(this, "$packageName.files", f))
+            } else {
+                val d = r.data?.data
+                if (d != null) result = arrayOf(d)
+            }
+        }
+        fileCallback?.onReceiveValue(result)
+        fileCallback = null
+    }
+
+    private val webPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val req = permRequest
+        permRequest = null
+        if (req != null) grantWeb(req)
+    }
+
+    private val camPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val ok = cameraOk
+        val fail = cameraFail
+        cameraOk = null
+        cameraFail = null
+        if (granted) ok?.invoke() else fail?.invoke()
+    }
+
+    private fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
+    private fun grantWeb(req: PermissionRequest) {
+        val ok = ArrayList<String>()
+        for (r in req.resources) {
+            val p = when (r) {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                else -> null
+            }
+            if (p != null && has(p)) ok.add(r)
+        }
+        if (ok.isEmpty()) req.deny() else req.grant(ok.toTypedArray())
+    }
+
+    private fun withCamera(ok: () -> Unit, fail: () -> Unit) {
+        if (has(Manifest.permission.CAMERA)) {
+            ok()
+        } else {
+            cameraOk = ok
+            cameraFail = fail
+            camPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun launchCapture(video: Boolean): Boolean {
+        return try {
+            val dir = File(cacheDir, "captures")
+            dir.mkdirs()
+            val cutoff = System.currentTimeMillis() - 24L * 3600L * 1000L
+            dir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+            val f = File(dir, (if (video) "VID_" else "IMG_") + System.currentTimeMillis() + (if (video) ".mp4" else ".jpg"))
+            val u = FileProvider.getUriForFile(this, "$packageName.files", f)
+            captureFile = f
+            val i = Intent(if (video) MediaStore.ACTION_VIDEO_CAPTURE else MediaStore.ACTION_IMAGE_CAPTURE)
+            i.putExtra(MediaStore.EXTRA_OUTPUT, u)
+            i.clipData = ClipData.newRawUri("", u)
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            capture.launch(i)
+            true
+        } catch (e: Exception) {
+            captureFile = null
+            false
+        }
+    }
+
+    private fun launchPicker(p: WebChromeClient.FileChooserParams) {
+        try {
+            val i = p.createIntent()
+            if (p.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+            chooser.launch(i)
+        } catch (e: Exception) {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = null
         }
     }
 
@@ -156,30 +244,41 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-                return try {
-                    chooser.launch(params!!.createIntent())
-                    true
-                } catch (e: Exception) {
+                if (params == null) {
                     fileCallback = null
                     callback?.onReceiveValue(null)
-                    false
+                    return true
                 }
+                if (params.isCaptureEnabled) {
+                    val types = params.acceptTypes.filter { it.isNotBlank() }
+                    val video = types.isNotEmpty() && types.all { it.startsWith("video/") }
+                    withCamera(
+                        { if (!launchCapture(video)) launchPicker(params) },
+                        { launchPicker(params) }
+                    )
+                } else {
+                    launchPicker(params)
+                }
+                return true
             }
 
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
-                if (!request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
-                    request.deny()
-                    return
+                val need = ArrayList<String>()
+                for (r in request.resources) {
+                    val p = when (r) {
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                        else -> null
+                    }
+                    if (p != null && !has(p)) need.add(p)
                 }
-                val granted = ContextCompat.checkSelfPermission(
-                    this@MainActivity, Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-                if (granted) {
-                    request.grant(request.resources)
+                if (need.isEmpty()) {
+                    grantWeb(request)
                 } else {
-                    micRequest = request
-                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    permRequest?.deny()
+                    permRequest = request
+                    webPermission.launch(need.toTypedArray())
                 }
             }
         }
