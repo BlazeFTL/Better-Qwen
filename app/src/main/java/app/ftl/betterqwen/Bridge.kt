@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -58,38 +57,6 @@ class Bridge(private val activity: MainActivity, private val web: WebView) {
                 toast("Save failed: ${e.message}")
             }
         }.start()
-    }
-
-    @JavascriptInterface
-    fun notify(msg: String) {
-        toast(msg)
-    }
-
-    fun describe(uris: List<Uri>): String {
-        val out = JSONArray()
-        val resolver = activity.contentResolver
-        for (u in uris) {
-            var name = "file"
-            var size = -1L
-            try {
-                resolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        c.getString(0)?.let { name = it }
-                        if (!c.isNull(1)) size = c.getLong(1)
-                    }
-                }
-            } catch (e: Exception) {
-            }
-            val type = try {
-                resolver.getType(u) ?: ""
-            } catch (e: Exception) {
-                ""
-            }
-            val n = ids.incrementAndGet()
-            files[n] = u
-            out.put(JSONObject().put("id", n).put("name", name).put("type", type).put("size", size))
-        }
-        return out.toString()
     }
 
     fun toast(msg: String) {

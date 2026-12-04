@@ -25,6 +25,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -51,24 +52,27 @@ class MainActivity : AppCompatActivity() {
     private var cameraOk: (() -> Unit)? = null
     private var cameraFail: (() -> Unit)? = null
 
+    private fun pickedUris(r: ActivityResult): Array<Uri>? {
+        if (r.resultCode != RESULT_OK) return null
+        val d = r.data ?: return null
+        val out = ArrayList<Uri>()
+        val clip = d.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { out.add(it) }
+            }
+        }
+        if (out.isEmpty()) d.data?.let { out.add(it) }
+        val list = out.distinct()
+        return if (list.isEmpty()) null else list.toTypedArray()
+    }
+
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val cb = fileCallback
         fileCallback = null
-        val uris = WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)
-        if (cb != null) {
-            if (uris == null || uris.size < 2) {
-                cb.onReceiveValue(uris)
-            } else {
-                bridge.toast("Attaching ${uris.size} files")
-                val json = bridge.describe(uris.toList())
-                val tok = JSONObject.quote(bridge.token)
-                web.evaluateJavascript(
-                    "(function(){try{return !!(window.__bqPicked&&window.__bqPicked($json,$tok))}catch(e){return false}})()"
-                ) { res ->
-                    if (res == "true") cb.onReceiveValue(null) else cb.onReceiveValue(uris)
-                }
-            }
-        }
+        val uris = pickedUris(r)
+        if (uris != null && uris.size > 1) bridge.toast("${uris.size} files selected")
+        cb?.onReceiveValue(uris)
     }
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
