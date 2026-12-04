@@ -256,6 +256,18 @@
   }
 
   BQ.ui = {
+    back() {
+      if (menu) {
+        closeMenu();
+        return true;
+      }
+      const ov = document.getElementById("bq-overlay");
+      if (ov) {
+        ov.remove();
+        return true;
+      }
+      return false;
+    },
     makeButton(sc) {
       const b = document.createElement("button");
       b.type = "button";

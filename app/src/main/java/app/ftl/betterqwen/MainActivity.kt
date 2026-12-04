@@ -212,7 +212,13 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+                web.evaluateJavascript(
+                    "(function(){try{return !!(window.__bqBack&&window.__bqBack())}catch(e){return false}})()"
+                ) { r ->
+                    if (r != "true") {
+                        if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+                    }
+                }
             }
         })
 
