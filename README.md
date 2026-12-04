@@ -183,17 +183,17 @@ flowchart LR
 
 **With GitHub Actions**
 
-1. Push to `main`, or run **Build and release** from the Actions tab and set a version.
-2. The signed APK is attached to the release as `BetterQwen-<version>.apk`.
+1. Push to `main` builds a signed `-dev` APK, uploaded as a direct (unzipped) artifact.
+2. To release, run **Build and release** from the Actions tab and tick **Release**. The version bumps automatically (`v1.0.0` → `v1.0.9` → `v1.1.0`) and `BetterQwen-<version>.apk` is attached to the release.
 
 **Locally**
 
 ```bash
 node scripts/build-js.js
-gradle assembleRelease -PappVersion=1.0 -PappCode=1
+gradle assembleRelease -PappVersion=1.0.0 -PappCode=1
 ```
 
-Requires JDK 17, Node 20 and Gradle 8.10.
+Requires JDK 17, Node 24 and Gradle 8.10.
 
 <br>
 
