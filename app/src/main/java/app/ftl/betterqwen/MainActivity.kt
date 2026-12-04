@@ -139,9 +139,7 @@ class MainActivity : AppCompatActivity() {
     private fun launchPicker(p: WebChromeClient.FileChooserParams) {
         try {
             val i = p.createIntent()
-            if (p.mode != WebChromeClient.FileChooserParams.MODE_OPEN_FOLDER) {
-                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            }
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             chooser.launch(i)
         } catch (e: Exception) {
             fileCallback?.onReceiveValue(null)
