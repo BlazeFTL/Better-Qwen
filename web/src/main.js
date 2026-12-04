@@ -97,6 +97,7 @@
     tapEl(el);
     return true;
   }
+  BQ.closeLayer = closeLayer;
   globalThis.__bqBack = () => BQ.blocker.back() || BQ.ui.back() || (BQ.codeBack && BQ.codeBack()) || closeLayer() || closeSidebar();
 
   function inject() {
