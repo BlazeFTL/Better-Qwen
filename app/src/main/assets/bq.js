@@ -139,6 +139,117 @@
 
 (() => {
   const BQ = (globalThis.BQ = globalThis.BQ || {});
+  const MIN = 80;
+  const CAP = 500;
+  const subs = [];
+  let mo = null;
+  let starting = false;
+  let raf = 0;
+  let timer = 0;
+  let last = 0;
+  let nodes = new Set();
+  let full = true;
+
+  function flush() {
+    raf = 0;
+    if (document.hidden) return;
+    last = performance.now();
+    const list = full ? null : Array.from(nodes).filter((n) => n.isConnected);
+    nodes = new Set();
+    full = false;
+    for (const s of subs) {
+      try {
+        s(list);
+      } catch {}
+    }
+  }
+
+  function kick() {
+    if (raf || timer) return;
+    const wait = MIN - (performance.now() - last);
+    if (wait > 6) {
+      timer = setTimeout(() => {
+        timer = 0;
+        raf = requestAnimationFrame(flush);
+      }, wait);
+    } else {
+      raf = requestAnimationFrame(flush);
+    }
+  }
+
+  function onMut(recs) {
+    if (!full) {
+      for (const r of recs) {
+        const a = r.addedNodes;
+        for (let i = 0; i < a.length; i++) if (a[i].nodeType === 1) nodes.add(a[i]);
+        if (r.removedNodes.length && r.target.nodeType === 1) nodes.add(r.target);
+      }
+      if (nodes.size > CAP) {
+        nodes = new Set();
+        full = true;
+      }
+    }
+    kick();
+  }
+
+  function start() {
+    if (mo || starting) return;
+    starting = true;
+    const go = () => {
+      const d = document.documentElement;
+      if (!d) return setTimeout(go, 10);
+      mo = new MutationObserver(onMut);
+      mo.observe(d, { childList: true, subtree: true });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+          full = true;
+          kick();
+        }
+      });
+    };
+    go();
+  }
+
+  BQ.watch = (fn) => {
+    subs.push(fn);
+    start();
+    full = true;
+    kick();
+  };
+
+  BQ.poke = (els) => {
+    if (!full) els.forEach((e) => nodes.add(e));
+    kick();
+  };
+
+  BQ.kick = () => {
+    full = true;
+    kick();
+  };
+
+  BQ.find = (list, sel) => {
+    if (!list) return Array.from(document.querySelectorAll(sel));
+    const out = new Set();
+    for (const n of list) {
+      if (n.matches(sel)) out.add(n);
+      n.querySelectorAll(sel).forEach((x) => out.add(x));
+    }
+    return Array.from(out);
+  };
+
+  BQ.up = (list, sel) => {
+    const out = new Set();
+    if (!list) return out;
+    for (const n of list) {
+      const c = n.closest(sel);
+      if (c) out.add(c);
+    }
+    return out;
+  };
+})();
+
+(() => {
+  const BQ = (globalThis.BQ = globalThis.BQ || {});
   const td = new TextDecoder("utf-8");
 
   async function inflate(bytes) {
@@ -1321,7 +1432,9 @@
   'use strict';
   if (!document.documentElement) return setTimeout(boot, 10);
 
+  const BQ = (globalThis.BQ = globalThis.BQ || {});
   const ZOOM = 0.73;
+  const ROOT = 0.706;
   const THUMB = 88;
   const GAP = 8;
   const RADIUS = 12;
@@ -1354,6 +1467,45 @@ html.mobile .chat-user-message-container .chat-user-message,.chat-user-message-c
 .response-message-footer .qwen-chat-package-comp-new-action-more-popover{order:6}
 .response-message-footer .qwen-chat-package-comp-new-action-control-container-regenerate{order:7;margin-left:auto!important}
 body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;pointer-events:none!important;transition:none!important;animation:none!important}
+
+#chat-message-container>.qwen-chat-message-select-turn:not(:nth-last-child(-n+3)){content-visibility:auto;contain-intrinsic-size:auto 420px}
+
+html.mobile .message-input-wrapper,html.mobile .message-input-wrapper.message-input-wrapper-expand{padding:0 13px!important;margin:6px 0 10px!important}
+html.mobile .message-input-wrapper .message-input-container,html.mobile .message-input-wrapper .message-input-container.message-input-container-separation{box-sizing:content-box;border-radius:22px!important;padding:15px 16px 12px!important}
+html.mobile .message-input-wrapper .message-input-container-area{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:0!important;row-gap:19px!important}
+html.mobile .message-input-wrapper .message-input-container-area>.message-input-editor{order:-1;flex:1 0 100%!important;width:100%!important;min-width:0}
+html.mobile .message-input-wrapper .message-input-container-area>.mode-select{order:1}
+html.mobile .message-input-wrapper .message-input-container-area>.bq-think{order:2}
+html.mobile .message-input-wrapper .message-input-container-area>.message-input-right-button{order:3;margin-left:auto}
+html.mobile .message-input-wrapper .message-input-container-area:has(>.message-input-editor:only-child){row-gap:0!important}
+html.mobile .message-input-wrapper .message-input-column-footer{display:flex!important;align-items:center!important;justify-content:flex-start!important;margin-top:19px!important}
+html.mobile .message-input-wrapper .message-input-column-footer>.message-input-right-button{margin-left:auto}
+html.mobile .message-input-wrapper .message-input-column-file{margin-bottom:10px!important}
+html.mobile .message-input-textarea,html.mobile .message-input-highlight,html.mobile .message-input-textarea.message-input-textarea-separation,html.mobile .message-input-highlight.message-input-textarea-separation{font-size:16px!important;line-height:22px!important;min-height:22px!important;max-height:132px!important;padding:0!important}
+html.mobile .message-input-wrapper .message-input-right-button{gap:10px!important;align-items:center!important}
+html.mobile .message-input-wrapper .mode-select .mode-select-open{width:24px!important;height:24px!important;font-size:15px!important}
+html.mobile .message-input-wrapper .record-btn,html.mobile .message-input-wrapper .record-btn-container{width:24px!important;height:24px!important}
+html.mobile .message-input-wrapper .record-btn .microphone-icon,html.mobile .message-input-wrapper .record-btn-container .microphone-icon{font-size:14px!important}
+html.mobile .message-input-wrapper .message-input-right-button .message-input-right-button-send,html.mobile .message-input-wrapper .chat-prompt-send-button .send-button,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button{width:24px!important;height:24px!important;min-width:24px!important}
+html.mobile .message-input-wrapper .chat-prompt-send-button .send-button .icon-send,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button .icon-stop{font-size:13px!important}
+html.mobile .message-input-wrapper .message-input-right-button-video-credits{height:24px!important}
+.chat-message-input-fixed .scroll-down-button{padding:4px!important}
+.chat-message-input-fixed .scroll-down-button .scroll-down-button-icon{font-size:18px!important}
+
+html.mobile .qwen-chat-mobile-chat-status-card:not(.chat-response-message-render-flow *){zoom:${ROOT}}
+html.mobile .qwen-chat-thinking-tool-status-card-wraper:not(.chat-response-message-render-flow *),html.mobile .qwen-chat-tool-status-card-wraper:not(.chat-response-message-render-flow *){zoom:${ROOT}}
+
+html.mobile .smrm-tip{zoom:${ROOT}}
+html.mobile .smrm-card__header,html.mobile .smrm-card__footer,html.mobile .smrm-card__scroll-up,html.mobile .smrm-card__scroll-down{zoom:${ROOT}}
+html.mobile:not(.is-tablet) .smrm-card__content{padding:0 1rem 3.6rem!important}
+html.mobile:not(.is-tablet) .smrm-card__header{height:3rem!important;padding:0 1.5rem!important}
+html.mobile .smrm-pagination{margin-top:4px}
+
+.response-message-footer .qwen-chat-package-comp-new-action-control-edited-container,.response-message-footer .qwen-chat-package-comp-new-action-control-siblings-wrapper{height:36px!important}
+.response-message-footer .qwen-chat-ui-packages-siblings{letter-spacing:0!important}
+.response-message-footer .qwen-chat-ui-packages-siblings .qwen-chat-ui-packages-siblings-active-icon{width:16px!important;height:16px!important;font-size:16px!important}
+.response-message-footer .qwen-chat-ui-packages-siblings .qwen-chat-ui-packages-siblings-text{margin:0 2px!important;font-size:13px!important;line-height:20px!important;letter-spacing:0!important}
+.response-message-footer .qwen-chat-package-comp-new-action-control-siblings-container .qwen-chat-package-comp-new-action-control-siblings-text{font-size:13px!important;line-height:20px!important}
 `;
 
   const style = document.createElement('style');
@@ -1375,21 +1527,22 @@ body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;point
   const svg = id =>
     `<svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use href="#${id}" xlink:href="#${id}"></use></svg>`;
 
-  const inject = () => {
-    document
-      .querySelectorAll('.response-message-footer .qwen-chat-package-comp-new-action-control-icons')
-      .forEach(box => {
-        ACTS.forEach(([key, label, icon]) => {
-          if (box.querySelector(`.ftl-act-${key}`)) return;
-          const d = document.createElement('div');
-          d.setAttribute('role', 'button');
-          d.setAttribute('aria-label', label);
-          d.tabIndex = 0;
-          d.className = `qwen-chat-package-comp-new-action-control-container ftl-act ftl-act-${key}`;
-          d.innerHTML = `<span role="img" aria-hidden="true" class="anticon qwen-chat-package-comp-new-action-control-icon">${svg(icon)}</span>`;
-          box.appendChild(d);
-        });
+  const BOX = '.response-message-footer .qwen-chat-package-comp-new-action-control-icons';
+
+  const inject = list => {
+    BQ.find(list, BOX).forEach(box => {
+      if (box.querySelector(':scope > .ftl-act-bad')) return;
+      ACTS.forEach(([key, label, icon]) => {
+        if (box.querySelector(`:scope > .ftl-act-${key}`)) return;
+        const d = document.createElement('div');
+        d.setAttribute('role', 'button');
+        d.setAttribute('aria-label', label);
+        d.tabIndex = 0;
+        d.className = `qwen-chat-package-comp-new-action-control-container ftl-act ftl-act-${key}`;
+        d.innerHTML = `<span role="img" aria-hidden="true" class="anticon qwen-chat-package-comp-new-action-control-icon">${svg(icon)}</span>`;
+        box.appendChild(d);
       });
+    });
   };
 
   let busy = false;
@@ -1458,21 +1611,162 @@ body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;point
     true
   );
 
-  let raf = 0;
-  new MutationObserver(() => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      inject();
-    });
-  }).observe(document.documentElement, { childList: true, subtree: true });
-
-  inject();
+  BQ.watch(inject);
 })();
 
 (function boot() {
   'use strict';
   if (!document.documentElement) return setTimeout(boot, 10);
+
+  const BQ = (globalThis.BQ = globalThis.BQ || {});
+  const KEY = 'bq:think';
+
+  let label = 'Auto';
+  try {
+    label = localStorage.getItem(KEY) || 'Auto';
+  } catch {}
+
+  const css = `
+.bq-think{display:inline-flex;align-items:center;gap:4px;height:24px;margin:0 0 0 8px;padding:0 6px;border:0;border-radius:12px;background:transparent;color:var(--text-primary,#1d1d1f);font-family:inherit;font-size:13px;font-weight:500;line-height:1;cursor:pointer;flex:0 0 auto;-webkit-tap-highlight-color:transparent}
+.bq-think:active{background:rgba(6,10,38,.07)}
+.bq-think i{display:block;width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:4.5px solid currentColor;opacity:.65}
+.bq-think[data-na]{opacity:.45}
+html:not(.mobile) .bq-think{display:none}
+html.bq-think-run .mode-selector-drawer{opacity:0!important;pointer-events:none!important}
+html.bq-think-run .mode-selector-drawer *{transition:none!important;animation:none!important}
+`;
+
+  const style = document.createElement('style');
+  style.id = 'bq-think-style';
+  style.textContent = css;
+  const attach = () => (document.head || document.documentElement).appendChild(style);
+  attach();
+  new MutationObserver(() => {
+    if (!style.isConnected) attach();
+  }).observe(document.documentElement, { childList: true });
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  const waitFor = async (fn, ms, step = 40) => {
+    const t = performance.now();
+    for (;;) {
+      const v = fn();
+      if (v) return v;
+      if (performance.now() - t > ms) return null;
+      await sleep(step);
+    }
+  };
+
+  const trigger = () => document.getElementsByClassName('mode-selector-drawer-item-select')[0] || null;
+
+  const clickable = t =>
+    t.matches('button,[role="button"]') ? t : t.querySelector('.qwen-chat-v2-dropdown-menu-trigger,button,[role="button"]') || t;
+
+  const readLabel = () => {
+    const t = trigger();
+    return t ? (t.textContent || '').trim() : '';
+  };
+
+  const popupOpen = () =>
+    Array.from(document.querySelectorAll('.qwen-chat-v2-dropdown-menu-popup')).some(n => {
+      const r = n.getBoundingClientRect();
+      return r.width > 2 && r.height > 2 && getComputedStyle(n).display !== 'none';
+    });
+
+  const setLabel = l => {
+    if (!l || l === label) return;
+    label = l;
+    try {
+      localStorage.setItem(KEY, l);
+    } catch {}
+    document.querySelectorAll('.bq-think span').forEach(s => {
+      s.textContent = l;
+    });
+  };
+
+  const closeDrawer = () => {
+    const x = document.querySelector('.mode-selector-drawer .mode-selector-drawer-close');
+    if (x) x.click();
+    else if (BQ.closeLayer) BQ.closeLayer();
+  };
+
+  let busy = false;
+
+  const open = async pill => {
+    if (busy) return;
+    const scope = pill.closest('.message-input-container') || document;
+    const plus = scope.querySelector('.mode-select-open');
+    if (!plus) return;
+    busy = true;
+    const root = document.documentElement;
+    let keep = false;
+    root.classList.add('bq-think-run');
+    try {
+      plus.click();
+      const t = await waitFor(trigger, 1800);
+      if (!t) {
+        pill.setAttribute('data-na', '1');
+        return;
+      }
+      pill.removeAttribute('data-na');
+      setLabel(readLabel());
+      clickable(t).click();
+      const opened = await waitFor(popupOpen, 1000);
+      if (!opened) {
+        keep = true;
+        return;
+      }
+      await waitFor(() => !popupOpen(), 30000, 120);
+      await sleep(80);
+      setLabel(readLabel());
+    } finally {
+      if (keep) {
+        root.classList.remove('bq-think-run');
+      } else {
+        closeDrawer();
+        await sleep(300);
+        root.classList.remove('bq-think-run');
+      }
+      busy = false;
+    }
+  };
+
+  const makePill = () => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bq-think';
+    b.setAttribute('aria-label', 'Thinking mode');
+    b.innerHTML = `<span></span><i></i>`;
+    b.firstChild.textContent = label;
+    b.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      open(b);
+    });
+    return b;
+  };
+
+  const place = list => {
+    document.querySelectorAll('.bq-think').forEach(p => {
+      const prev = p.previousElementSibling;
+      if (!prev || !prev.classList.contains('mode-select')) p.remove();
+    });
+    BQ.find(list, '.message-input-container .mode-select').forEach(ms => {
+      const next = ms.nextElementSibling;
+      if (next && next.classList.contains('bq-think')) return;
+      ms.after(makePill());
+    });
+    if (!busy) setLabel(readLabel());
+  };
+
+  BQ.watch(place);
+})();
+
+(function boot() {
+  'use strict';
+  if (!document.documentElement) return setTimeout(boot, 10);
+
+  const BQ = (globalThis.BQ = globalThis.BQ || {});
 
   const CODE = new Set(
     'js mjs cjs jsx ts tsx kt kts java py rb go rs c h cc cpp hpp cs php swift sh bash zsh bat cmd ps1 lua dart sql json jsonc xml yaml yml toml ini html htm css scss sass less vue svelte gradle properties smali pro'.split(' ')
@@ -1530,8 +1824,8 @@ body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;point
     if (!style.isConnected) attach();
   }).observe(document.documentElement, { childList: true });
 
-  const tag = () => {
-    document.querySelectorAll('.message-input-column-file .fileitem-btn').forEach(b => {
+  const tag = list => {
+    BQ.find(list, '.message-input-column-file .fileitem-btn').forEach(b => {
       const e = b.querySelector('.fileitem-file-name-ext');
       const x = (e ? e.textContent : '').replace(/^\./, '').trim().toLowerCase();
       const s = b.querySelector('.fileitem-file-size');
@@ -1542,16 +1836,7 @@ body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;point
     });
   };
 
-  let raf = 0;
-  new MutationObserver(() => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      tag();
-    });
-  }).observe(document.documentElement, { childList: true, subtree: true });
-
-  tag();
+  BQ.watch(tag);
 })();
 
 (function boot() {
@@ -1722,9 +2007,31 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     return true;
   };
 
-  const scan = () => {
+  const PRE = 'pre.qwen-markdown-code';
+
+  const io =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(
+          es => {
+            const hit = [];
+            es.forEach(e => {
+              if (e.isIntersecting) {
+                io.unobserve(e.target);
+                hit.push(e.target);
+              }
+            });
+            if (hit.length) BQ.poke(hit);
+          },
+          { rootMargin: '100% 0px' }
+        )
+      : null;
+
+  const scan = list => {
     if (cur && !cur.isConnected) cur = null;
-    document.querySelectorAll('pre.qwen-markdown-code').forEach(pre => {
+    const set = new Set(BQ.find(list, PRE));
+    BQ.up(list, PRE).forEach(p => set.add(p));
+    const todo = [];
+    set.forEach(pre => {
       const body = pre.querySelector(':scope > .qwen-markdown-code-body');
       const header = pre.querySelector('.qwen-markdown-code-header');
       const actions = pre.querySelector('.qwen-markdown-code-header-actions');
@@ -1737,21 +2044,25 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
       if (!actions.querySelector('.ftl-btn')) actions.appendChild(makeBtn());
       if (!pre.querySelector(':scope > .ftl-more')) pre.appendChild(makeMore());
       if (pre.dataset.ftlFull === '1' || pre.dataset.ftlLong === '1') return;
-
-      const lh = lineHeight(body);
-      pre.style.setProperty('--ftl-h', `${Math.round(PAD + (LINES - 0.4) * lh)}px`);
-      if (body.scrollHeight - body.clientHeight > 4) pre.dataset.ftlLong = '1';
+      todo.push([pre, body]);
     });
+
+    if (todo.length) {
+      const hidden = [];
+      const live = todo.filter(([pre, body]) => {
+        if (body.clientHeight > 0) return true;
+        hidden.push(pre);
+        return false;
+      });
+      if (io) hidden.forEach(pre => io.observe(pre));
+      const lhs = live.map(([, body]) => lineHeight(body));
+      live.forEach(([pre], i) => pre.style.setProperty('--ftl-h', `${Math.round(PAD + (LINES - 0.4) * lhs[i])}px`));
+      const long = live.filter(([, body]) => body.scrollHeight - body.clientHeight > 4);
+      long.forEach(([pre]) => {
+        pre.dataset.ftlLong = '1';
+      });
+    }
     if (cur) pop(cur);
-  };
-
-  let raf = 0;
-  const schedule = () => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      scan();
-    });
   };
 
   document.addEventListener(
@@ -1774,8 +2085,7 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     if (e.key === 'Escape' && cur) close(false);
   });
 
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-  scan();
+  BQ.watch(scan);
 })();
 
 (() => {
@@ -2568,7 +2878,18 @@ textarea.bad{border-color:var(--bad)}
       place();
       schedule();
     });
-    setInterval(tick, 400);
+    const loop = () =>
+      setTimeout(() => {
+        if (!document.hidden) tick();
+        loop();
+      }, st.open ? 400 : 900);
+    loop();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) tick();
+    });
+    BQ.watch((list) => {
+      if (!list) tick();
+    });
     tick();
   }
 
@@ -2677,25 +2998,20 @@ textarea.bad{border-color:var(--bad)}
   BQ.closeLayer = closeLayer;
   globalThis.__bqBack = () => BQ.blocker.back() || BQ.ui.back() || (BQ.codeBack && BQ.codeBack()) || closeLayer() || closeSidebar();
 
-  function inject() {
-    document.querySelectorAll(".message-input-right-button").forEach((c) => {
+  function inject(list) {
+    BQ.find(list, ".message-input-right-button").forEach((c) => {
       if (c.querySelector(".bq-plus")) return;
-      const scope = c.closest(".message-input-container-area") || c.parentElement;
+      const scope = c.closest(".message-input-container-area") || c.closest(".message-input-container") || c.parentElement;
       c.insertBefore(BQ.ui.makeButton(scope), c.firstChild);
     });
   }
   function start() {
     if (!document.documentElement) return setTimeout(start, 10);
     BQ.blocker.init();
-    let raf = 0;
-    new MutationObserver(() => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(inject);
-    }).observe(document.documentElement, { childList: true, subtree: true });
-    inject();
+    BQ.watch(inject);
   }
   start();
 })();
 
-;(function(){var css=".bq-plus{width:32px;height:32px;min-width:32px;border-radius:50%;border:0;padding:0;margin-right:4px;display:inline-flex;align-items:center;justify-content:center;background:rgba(6,10,38,.06);color:inherit;cursor:pointer;flex:0 0 auto}\n.bq-plus:active{opacity:.65}\nhtml.dark .bq-plus{background:rgba(255,255,255,.12)}\n#bq-menu{position:fixed;z-index:2147483000;width:252px;max-width:calc(100vw - 16px);max-height:calc(100vh - 96px);overflow:auto;padding:6px;border-radius:16px;background:#fff;color:#1d1d1f;box-shadow:0 8px 30px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);font-size:14px;line-height:1.3;font-family:inherit}\nhtml.dark #bq-menu{background:#2b2b2e;color:#f2f2f2;box-shadow:0 8px 30px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08)}\n#bq-menu .bq-item{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}\n#bq-menu .bq-item:active,#bq-menu .bq-item:hover{background:rgba(6,10,38,.06)}\nhtml.dark #bq-menu .bq-item:active,html.dark #bq-menu .bq-item:hover{background:rgba(255,255,255,.1)}\n#bq-menu .bq-item span{flex:1}\n#bq-menu .bq-chev{flex:0 0 auto;width:16px;height:16px;opacity:.6;transition:transform .15s}\n#bq-menu .bq-item.open .bq-chev{transform:rotate(90deg)}\n#bq-menu .bq-sub{margin-left:30px}\n#bq-menu .bq-sub[hidden]{display:none}\n#bq-menu .bq-sep{height:1px;margin:6px 8px;background:rgba(6,10,38,.1)}\nhtml.dark #bq-menu .bq-sep{background:rgba(255,255,255,.12)}\n#bq-menu .bq-mode{display:flex;align-items:center;justify-content:space-between;padding:6px 12px 8px;font-size:13px;opacity:.9}\n#bq-menu .bq-mode div{display:flex;gap:4px;padding:2px;border-radius:999px;background:rgba(6,10,38,.06)}\nhtml.dark #bq-menu .bq-mode div{background:rgba(255,255,255,.1)}\n#bq-menu .bq-mode button{border:0;border-radius:999px;padding:5px 12px;background:transparent;color:inherit;font:inherit;cursor:pointer}\n#bq-menu .bq-mode button.on{background:#615ced;color:#fff}\n#bq-overlay{position:fixed;inset:0;z-index:2147483100;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;background:rgba(0,0,0,.4);font-family:inherit}\n.bq-card{width:100%;max-width:440px;padding:18px;border-radius:18px;background:#fff;color:#1d1d1f;box-shadow:0 12px 40px rgba(0,0,0,.25);font-size:14px}\nhtml.dark .bq-card{background:#2b2b2e;color:#f2f2f2}\n.bq-title{margin-bottom:12px;font-size:16px;font-weight:600}\n.bq-input{display:block;box-sizing:border-box;width:100%;margin-bottom:10px;padding:11px 12px;border:1px solid rgba(6,10,38,.18);border-radius:10px;background:transparent;color:inherit;font:inherit;outline:none}\n.bq-input:focus{border-color:#615ced}\nhtml.dark .bq-input{border-color:rgba(255,255,255,.2)}\n.bq-check{display:flex;align-items:center;gap:8px;margin-bottom:10px}\n.bq-check input[type=checkbox]{width:16px;height:16px}\n.bq-check span{flex:1}\n.bq-num{width:64px;padding:6px 8px;border:1px solid rgba(6,10,38,.18);border-radius:8px;background:transparent;color:inherit;font:inherit}\nhtml.dark .bq-num{border-color:rgba(255,255,255,.2)}\n.bq-status{min-height:18px;margin-bottom:10px;font-size:13px;opacity:.75;word-break:break-word}\n.bq-status.bq-err{color:#d93025;opacity:1}\n.bq-actions{display:flex;justify-content:flex-end;gap:8px}\n.bq-btn{padding:9px 16px;border:0;border-radius:10px;background:rgba(6,10,38,.07);color:inherit;font:inherit;cursor:pointer}\nhtml.dark .bq-btn{background:rgba(255,255,255,.12)}\n.bq-btn.bq-primary{background:#615ced;color:#fff}\n.bq-btn:disabled{opacity:.5}\n#bq-toast{position:fixed;left:50%;bottom:96px;z-index:2147483200;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:12px;background:#1d1d1f;color:#fff;font-size:13px;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .2s;word-break:break-word}\n#bq-toast.show{opacity:1}\n#bq-toast.bq-err{background:#d93025}\n.share-logo-content{display:none!important}\nhtml{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}\nbody{touch-action:manipulation}\n*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}\nhtml.mobile .sidebar-wrapper .sidebar:not(.sidebar--collapsed),\nhtml.mobile .sidebar-wrapper .sidebar__body {\n  width: 14rem !important;\n  max-width: 14rem !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar,\nhtml.mobile .sidebar-wrapper .sidebar__body,\nhtml.mobile .sidebar-user {\n  background: var(--background-primary) !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__body {\n  display: flex !important;\n  flex-direction: column !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__list {\n  scrollbar-width: none !important;\n  scrollbar-gutter: auto !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__list::-webkit-scrollbar {\n  display: none !important;\n}\nhtml.mobile .sidebar-entry-fixed-list {\n  display: contents !important;\n}\nhtml.mobile .sidebar-temporary {\n  order: -3 !important;\n  flex: none !important;\n  height: 2.6rem !important;\n  margin: 0 !important;\n  padding: 0 .95rem !important;\n  justify-content: flex-end !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-temporary .search-container,\nhtml.mobile .sidebar-temporary .chat-search {\n  position: static !important;\n  width: auto !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-mobile {\n  height: 2.6rem !important;\n  padding: 0 !important;\n  gap: 0 !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-icon-other {\n  font-size: 1rem !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-input {\n  position: absolute !important;\n  top: 0 !important;\n  bottom: 0 !important;\n  right: .4rem !important;\n  left: auto !important;\n  width: 3rem !important;\n  opacity: 0 !important;\n  visibility: visible !important;\n}\nhtml.mobile .sidebar-temporary:focus-within,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) {\n  justify-content: stretch !important;\n  padding: 0 .6rem !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .search-container,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .search-container,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .search-container,\nhtml.mobile .sidebar-temporary:focus-within .chat-search,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search {\n  width: 100% !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .chat-search-mobile,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search-mobile,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search-mobile {\n  height: 2.1rem !important;\n  padding: 0 .625rem !important;\n  gap: .5rem !important;\n  border-radius: .6rem !important;\n  background: var(--background-capsule) !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .chat-search-input,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search-input,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search-input {\n  position: static !important;\n  width: 100% !important;\n  opacity: 1 !important;\n  font-size: .7rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item,\nhtml.mobile .sidebar-entry-list__item {\n  height: 2.2rem !important;\n  max-height: 2.2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n  gap: .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .sidebar-entry-list {\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__icon,\nhtml.mobile .sidebar-entry-list__icon {\n  font-size: .85rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__text,\nhtml.mobile .sidebar-entry-list__text {\n  font-size: .7rem !important;\n  font-weight: 500 !important;\n  line-height: 1.3 !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"New Chat\"] {\n  height: 2.25rem !important;\n  max-height: 2.25rem !important;\n  margin: .1rem .45rem .35rem !important;\n  justify-content: center !important;\n  gap: .4rem !important;\n  border-radius: .75rem !important;\n  background: color-mix(in srgb, var(--text-primary) 6%, transparent) !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"New Chat\"] .sidebar-entry-fixed-list__text {\n  flex: none !important;\n  font-size: .75rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"My Library\"]::after {\n  content: \"\";\n  flex: none;\n  width: .38rem;\n  height: .38rem;\n  margin-right: .3rem;\n  border-top: .09rem solid currentColor;\n  border-right: .09rem solid currentColor;\n  transform: rotate(45deg);\n  opacity: .45;\n}\nhtml.mobile .sidebar-nav__section {\n  margin-top: .25rem !important;\n}\nhtml.mobile .project-container .project-list-title {\n  height: 2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n}\nhtml.mobile .project-container .project-list-title .project-list-title-text {\n  font-size: .66rem !important;\n  color: var(--text-caption) !important;\n}\nhtml.mobile .project-container .project-list-title .project-title-right-icon {\n  font-size: .8rem !important;\n  padding: 0 !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-header-mobile {\n  width: auto !important;\n  height: 2.2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-header .project-item-left {\n  gap: .55rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-icon-content {\n  width: .85rem !important;\n  height: .85rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-icon,\nhtml.mobile .project-container .project-list .project-item .project-item-icon-emoji {\n  font-size: .85rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-text {\n  font-size: .7rem !important;\n  font-weight: 500 !important;\n}\nhtml.mobile .sidebar-nav {\n  padding: 0 !important;\n}\nhtml.mobile .folder-button {\n  width: calc(100% - .8rem) !important;\n  height: 2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n}\nhtml.mobile .folder-name {\n  font-size: .66rem !important;\n}\nhtml.mobile .folder-button-icon-container-icon {\n  font-size: .8rem !important;\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-nav__chats,\nhtml.mobile .sidebar-nav__pinned {\n  gap: 0 !important;\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-nav__time {\n  margin: .35rem 0 .1rem !important;\n  padding: 0 .95rem !important;\n  font-size: .56rem !important;\n}\nhtml.mobile .chat-item-drag {\n  box-sizing: border-box !important;\n  padding: 0 .4rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-link-mobile {\n  display: flex !important;\n  align-items: center !important;\n  height: 2.2rem !important;\n  padding: 0 2rem 0 .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-link-mobile .chat-item-drag-link-content-tip-text {\n  max-width: 100% !important;\n  font-size: .68rem !important;\n  line-height: 1.3 !important;\n  font-weight: 500 !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-web {\n  right: .75rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-web .chat-item-drag-web-default-btn {\n  color: var(--text-caption) !important;\n}\nhtml.mobile .sidebar-user {\n  order: 99 !important;\n  flex: none !important;\n  height: auto !important;\n  padding: 0 0 env(safe-area-inset-bottom, 0px) !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile {\n  height: 3.5rem !important;\n  padding: 0 .95rem !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-content-left {\n  margin-right: .6rem !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-img {\n  width: 1.8rem !important;\n  height: 1.8rem !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-text-pad {\n  font-size: .78rem !important;\n  font-weight: 600 !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-icon {\n  display: none !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control {\n  gap: .45rem !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item {\n  height: 3.4rem !important;\n  padding: .4rem !important;\n  gap: .2rem !important;\n  border-radius: .5rem !important;\n  background: color-mix(in srgb, var(--text-primary) 7%, var(--background-light-gray)) !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item .mode-selector-drawer-control-item-icon {\n  font-size: 1.1rem !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item::after {\n  font-size: .56rem;\n  font-weight: 500;\n  line-height: 1;\n  color: var(--character-primary-text);\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item-disabled::after {\n  color: var(--character-quaternary-text);\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(1)::after { content: \"Camera\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(2)::after { content: \"Photos\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(3)::after { content: \"Video\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(4)::after { content: \"Files\"; }\n.sidebar-wrapper,\n.sidebar-wrapper *,\n.sidebar-wrapper *::before,\n.sidebar-wrapper *::after,\n.sidebar-wrapper__mask,\n.sidebar-header-wrapper,\n.sidebar-header-wrapper * {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n  animation-duration: 1ms !important;\n  animation-delay: 0s !important;\n}\n.sidebar-wrapper .sidebar {\n  contain: layout paint style;\n}\n[class*=\"qwen-chat-v2-\"][class*=\"-enter\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-leave\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-appear\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-motion\"],\n.qwen-chat-v2-dropdown-menu-popup,\n.qwen-chat-v2-dropdown-menu-popup *,\n.qwen-chat-v2-popover,\n.qwen-chat-v2-popover *,\n.qwen-chat-v2-drawer,\n.qwen-chat-v2-drawer *,\n.qwen-chat-v2-modal,\n.qwen-chat-v2-modal *,\n.ant-modal-mask,\n.ant-drawer-mask {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n  animation-duration: 1ms !important;\n  animation-delay: 0s !important;\n}\n.message-input-wrapper,\n.message-input-wrapper *,\n.message-input-container-area,\n.message-input-container-area * {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n}\nbutton,\n[role=\"button\"],\n[role=\"option\"],\n.sidebar-toggle-button,\n.sidebar-toggle-icon,\n.sidebar-entry-list__item,\n.sidebar-entry-fixed-list__item,\n.message-input-container-area * {\n  touch-action: manipulation;\n  -webkit-tap-highlight-color: transparent;\n}\n\nhtml.bq-pick .mode-selector-drawer {\n  opacity: 0 !important;\n  pointer-events: none !important;\n}\nhtml.bq-pick .mode-selector-drawer,\nhtml.bq-pick .mode-selector-drawer * {\n  visibility: hidden !important;\n  transition: none !important;\n  animation: none !important;\n}\n";var add=function(){var t=document.head||document.documentElement;if(!t){setTimeout(add,10);return;}if(document.getElementById("bq-style"))return;var s=document.createElement("style");s.id="bq-style";s.textContent=css;t.appendChild(s);};var go=function(){var d=document.documentElement;if(!d){setTimeout(go,10);return;}add();new MutationObserver(add).observe(d,{childList:true});};go();})();
+;(function(){var css=".bq-plus{width:24px;height:24px;min-width:24px;border-radius:50%;border:0;padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;color:inherit;cursor:pointer;flex:0 0 auto}\n.bq-plus svg{width:14px;height:14px}\n.bq-plus:active{opacity:.65}\n#bq-menu{position:fixed;z-index:2147483000;width:252px;max-width:calc(100vw - 16px);max-height:calc(100vh - 96px);overflow:auto;padding:6px;border-radius:16px;background:#fff;color:#1d1d1f;box-shadow:0 8px 30px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);font-size:14px;line-height:1.3;font-family:inherit}\nhtml.dark #bq-menu{background:#2b2b2e;color:#f2f2f2;box-shadow:0 8px 30px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08)}\n#bq-menu .bq-item{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}\n#bq-menu .bq-item:active,#bq-menu .bq-item:hover{background:rgba(6,10,38,.06)}\nhtml.dark #bq-menu .bq-item:active,html.dark #bq-menu .bq-item:hover{background:rgba(255,255,255,.1)}\n#bq-menu .bq-item span{flex:1}\n#bq-menu .bq-chev{flex:0 0 auto;width:16px;height:16px;opacity:.6;transition:transform .15s}\n#bq-menu .bq-item.open .bq-chev{transform:rotate(90deg)}\n#bq-menu .bq-sub{margin-left:30px}\n#bq-menu .bq-sub[hidden]{display:none}\n#bq-menu .bq-sep{height:1px;margin:6px 8px;background:rgba(6,10,38,.1)}\nhtml.dark #bq-menu .bq-sep{background:rgba(255,255,255,.12)}\n#bq-menu .bq-mode{display:flex;align-items:center;justify-content:space-between;padding:6px 12px 8px;font-size:13px;opacity:.9}\n#bq-menu .bq-mode div{display:flex;gap:4px;padding:2px;border-radius:999px;background:rgba(6,10,38,.06)}\nhtml.dark #bq-menu .bq-mode div{background:rgba(255,255,255,.1)}\n#bq-menu .bq-mode button{border:0;border-radius:999px;padding:5px 12px;background:transparent;color:inherit;font:inherit;cursor:pointer}\n#bq-menu .bq-mode button.on{background:#615ced;color:#fff}\n#bq-overlay{position:fixed;inset:0;z-index:2147483100;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;background:rgba(0,0,0,.4);font-family:inherit}\n.bq-card{width:100%;max-width:440px;padding:18px;border-radius:18px;background:#fff;color:#1d1d1f;box-shadow:0 12px 40px rgba(0,0,0,.25);font-size:14px}\nhtml.dark .bq-card{background:#2b2b2e;color:#f2f2f2}\n.bq-title{margin-bottom:12px;font-size:16px;font-weight:600}\n.bq-input{display:block;box-sizing:border-box;width:100%;margin-bottom:10px;padding:11px 12px;border:1px solid rgba(6,10,38,.18);border-radius:10px;background:transparent;color:inherit;font:inherit;outline:none}\n.bq-input:focus{border-color:#615ced}\nhtml.dark .bq-input{border-color:rgba(255,255,255,.2)}\n.bq-check{display:flex;align-items:center;gap:8px;margin-bottom:10px}\n.bq-check input[type=checkbox]{width:16px;height:16px}\n.bq-check span{flex:1}\n.bq-num{width:64px;padding:6px 8px;border:1px solid rgba(6,10,38,.18);border-radius:8px;background:transparent;color:inherit;font:inherit}\nhtml.dark .bq-num{border-color:rgba(255,255,255,.2)}\n.bq-status{min-height:18px;margin-bottom:10px;font-size:13px;opacity:.75;word-break:break-word}\n.bq-status.bq-err{color:#d93025;opacity:1}\n.bq-actions{display:flex;justify-content:flex-end;gap:8px}\n.bq-btn{padding:9px 16px;border:0;border-radius:10px;background:rgba(6,10,38,.07);color:inherit;font:inherit;cursor:pointer}\nhtml.dark .bq-btn{background:rgba(255,255,255,.12)}\n.bq-btn.bq-primary{background:#615ced;color:#fff}\n.bq-btn:disabled{opacity:.5}\n#bq-toast{position:fixed;left:50%;bottom:96px;z-index:2147483200;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:12px;background:#1d1d1f;color:#fff;font-size:13px;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .2s;word-break:break-word}\n#bq-toast.show{opacity:1}\n#bq-toast.bq-err{background:#d93025}\n.share-logo-content{display:none!important}\nhtml{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}\nbody{touch-action:manipulation}\n*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}\nhtml.mobile .sidebar-wrapper .sidebar:not(.sidebar--collapsed),\nhtml.mobile .sidebar-wrapper .sidebar__body {\n  width: 14rem !important;\n  max-width: 14rem !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar,\nhtml.mobile .sidebar-wrapper .sidebar__body,\nhtml.mobile .sidebar-user {\n  background: var(--background-primary) !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__body {\n  display: flex !important;\n  flex-direction: column !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__list {\n  scrollbar-width: none !important;\n  scrollbar-gutter: auto !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__list::-webkit-scrollbar {\n  display: none !important;\n}\nhtml.mobile .sidebar-entry-fixed-list {\n  display: contents !important;\n}\nhtml.mobile .sidebar-temporary {\n  order: -3 !important;\n  flex: none !important;\n  height: 2.6rem !important;\n  margin: 0 !important;\n  padding: 0 .95rem !important;\n  justify-content: flex-end !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-temporary .search-container,\nhtml.mobile .sidebar-temporary .chat-search {\n  position: static !important;\n  width: auto !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-mobile {\n  height: 2.6rem !important;\n  padding: 0 !important;\n  gap: 0 !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-icon-other {\n  font-size: 1rem !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-input {\n  position: absolute !important;\n  top: 0 !important;\n  bottom: 0 !important;\n  right: .4rem !important;\n  left: auto !important;\n  width: 3rem !important;\n  opacity: 0 !important;\n  visibility: visible !important;\n}\nhtml.mobile .sidebar-temporary:focus-within,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) {\n  justify-content: stretch !important;\n  padding: 0 .6rem !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .search-container,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .search-container,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .search-container,\nhtml.mobile .sidebar-temporary:focus-within .chat-search,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search {\n  width: 100% !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .chat-search-mobile,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search-mobile,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search-mobile {\n  height: 2.1rem !important;\n  padding: 0 .625rem !important;\n  gap: .5rem !important;\n  border-radius: .6rem !important;\n  background: var(--background-capsule) !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .chat-search-input,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search-input,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search-input {\n  position: static !important;\n  width: 100% !important;\n  opacity: 1 !important;\n  font-size: .7rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item,\nhtml.mobile .sidebar-entry-list__item {\n  height: 2.2rem !important;\n  max-height: 2.2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n  gap: .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .sidebar-entry-list {\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__icon,\nhtml.mobile .sidebar-entry-list__icon {\n  font-size: .85rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__text,\nhtml.mobile .sidebar-entry-list__text {\n  font-size: .7rem !important;\n  font-weight: 500 !important;\n  line-height: 1.3 !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"New Chat\"] {\n  height: 2.25rem !important;\n  max-height: 2.25rem !important;\n  margin: .1rem .45rem .35rem !important;\n  justify-content: center !important;\n  gap: .4rem !important;\n  border-radius: .75rem !important;\n  background: color-mix(in srgb, var(--text-primary) 6%, transparent) !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"New Chat\"] .sidebar-entry-fixed-list__text {\n  flex: none !important;\n  font-size: .75rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"My Library\"]::after {\n  content: \"\";\n  flex: none;\n  width: .38rem;\n  height: .38rem;\n  margin-right: .3rem;\n  border-top: .09rem solid currentColor;\n  border-right: .09rem solid currentColor;\n  transform: rotate(45deg);\n  opacity: .45;\n}\nhtml.mobile .sidebar-nav__section {\n  margin-top: .25rem !important;\n}\nhtml.mobile .project-container .project-list-title {\n  height: 2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n}\nhtml.mobile .project-container .project-list-title .project-list-title-text {\n  font-size: .66rem !important;\n  color: var(--text-caption) !important;\n}\nhtml.mobile .project-container .project-list-title .project-title-right-icon {\n  font-size: .8rem !important;\n  padding: 0 !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-header-mobile {\n  width: auto !important;\n  height: 2.2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-header .project-item-left {\n  gap: .55rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-icon-content {\n  width: .85rem !important;\n  height: .85rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-icon,\nhtml.mobile .project-container .project-list .project-item .project-item-icon-emoji {\n  font-size: .85rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-text {\n  font-size: .7rem !important;\n  font-weight: 500 !important;\n}\nhtml.mobile .sidebar-nav {\n  padding: 0 !important;\n}\nhtml.mobile .folder-button {\n  width: calc(100% - .8rem) !important;\n  height: 2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n}\nhtml.mobile .folder-name {\n  font-size: .66rem !important;\n}\nhtml.mobile .folder-button-icon-container-icon {\n  font-size: .8rem !important;\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-nav__chats,\nhtml.mobile .sidebar-nav__pinned {\n  gap: 0 !important;\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-nav__time {\n  margin: .35rem 0 .1rem !important;\n  padding: 0 .95rem !important;\n  font-size: .56rem !important;\n}\nhtml.mobile .chat-item-drag {\n  box-sizing: border-box !important;\n  padding: 0 .4rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-link-mobile {\n  display: flex !important;\n  align-items: center !important;\n  height: 2.2rem !important;\n  padding: 0 2rem 0 .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-link-mobile .chat-item-drag-link-content-tip-text {\n  max-width: 100% !important;\n  font-size: .68rem !important;\n  line-height: 1.3 !important;\n  font-weight: 500 !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-web {\n  right: .75rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-web .chat-item-drag-web-default-btn {\n  color: var(--text-caption) !important;\n}\nhtml.mobile .sidebar-user {\n  order: 99 !important;\n  flex: none !important;\n  height: auto !important;\n  padding: 0 0 env(safe-area-inset-bottom, 0px) !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile {\n  height: 3.5rem !important;\n  padding: 0 .95rem !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-content-left {\n  margin-right: .6rem !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-img {\n  width: 1.8rem !important;\n  height: 1.8rem !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-text-pad {\n  font-size: .78rem !important;\n  font-weight: 600 !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-icon {\n  display: none !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control {\n  gap: .45rem !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item {\n  height: 3.4rem !important;\n  padding: .4rem !important;\n  gap: .2rem !important;\n  border-radius: .5rem !important;\n  background: color-mix(in srgb, var(--text-primary) 7%, var(--background-light-gray)) !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item .mode-selector-drawer-control-item-icon {\n  font-size: 1.1rem !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item::after {\n  font-size: .56rem;\n  font-weight: 500;\n  line-height: 1;\n  color: var(--character-primary-text);\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item-disabled::after {\n  color: var(--character-quaternary-text);\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(1)::after { content: \"Camera\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(2)::after { content: \"Photos\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(3)::after { content: \"Video\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(4)::after { content: \"Files\"; }\n.sidebar-wrapper,\n.sidebar-wrapper *,\n.sidebar-wrapper *::before,\n.sidebar-wrapper *::after,\n.sidebar-wrapper__mask,\n.sidebar-header-wrapper,\n.sidebar-header-wrapper * {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n  animation-duration: 1ms !important;\n  animation-delay: 0s !important;\n}\n.sidebar-wrapper .sidebar {\n  contain: layout paint style;\n}\n[class*=\"qwen-chat-v2-\"][class*=\"-enter\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-leave\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-appear\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-motion\"],\n.qwen-chat-v2-dropdown-menu-popup,\n.qwen-chat-v2-dropdown-menu-popup *,\n.qwen-chat-v2-popover,\n.qwen-chat-v2-popover *,\n.qwen-chat-v2-drawer,\n.qwen-chat-v2-drawer *,\n.qwen-chat-v2-modal,\n.qwen-chat-v2-modal *,\n.ant-modal-mask,\n.ant-drawer-mask {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n  animation-duration: 1ms !important;\n  animation-delay: 0s !important;\n}\n.message-input-wrapper,\n.message-input-wrapper *,\n.message-input-container-area,\n.message-input-container-area * {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n}\nbutton,\n[role=\"button\"],\n[role=\"option\"],\n.sidebar-toggle-button,\n.sidebar-toggle-icon,\n.sidebar-entry-list__item,\n.sidebar-entry-fixed-list__item,\n.message-input-container-area * {\n  touch-action: manipulation;\n  -webkit-tap-highlight-color: transparent;\n}\n\nhtml.bq-pick .mode-selector-drawer {\n  opacity: 0 !important;\n  pointer-events: none !important;\n}\nhtml.bq-pick .mode-selector-drawer,\nhtml.bq-pick .mode-selector-drawer * {\n  visibility: hidden !important;\n  transition: none !important;\n  animation: none !important;\n}\n";var add=function(){var t=document.head||document.documentElement;if(!t){setTimeout(add,10);return;}if(document.getElementById("bq-style"))return;var s=document.createElement("style");s.id="bq-style";s.textContent=css;t.appendChild(s);};var go=function(){var d=document.documentElement;if(!d){setTimeout(go,10);return;}add();new MutationObserver(add).observe(d,{childList:true});};go();})();
 })();
