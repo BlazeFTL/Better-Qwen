@@ -16,8 +16,9 @@
 .bq-think i{display:block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid currentColor;opacity:.65}
 .bq-think[data-na]{opacity:.45}
 html:not(.mobile) .bq-think{display:none}
-html.bq-think-run .mode-selector-drawer{opacity:0!important;pointer-events:none!important}
-html.bq-think-run .mode-selector-drawer *{transition:none!important;animation:none!important}
+html.bq-think-run .mode-selector-drawer{opacity:0!important}
+html.bq-think-run .mode-selector-drawer,html.bq-think-run .mode-selector-drawer *{pointer-events:none!important;transition:none!important;animation:none!important}
+#bq-think-shield{position:fixed;inset:0;z-index:2147483000;background:transparent;touch-action:none}
 html.bq-think-run .qwen-chat-v2-dropdown-menu-popup{transition:none!important;animation:none!important}
 html.bq-think-run .qwen-chat-v2-dropdown-menu-popup:not([data-bq-pos]){visibility:hidden!important}
 `;
@@ -84,6 +85,7 @@ html.bq-think-run .qwen-chat-v2-dropdown-menu-popup:not([data-bq-pos]){visibilit
     st.setProperty('bottom', 'auto', 'important');
     st.setProperty('margin', '0', 'important');
     st.setProperty('transform', 'none', 'important');
+    st.setProperty('z-index', '2147483001', 'important');
     const b = pop.getBoundingClientRect();
     const dx = left - b.left;
     const dy = top - b.top;
@@ -103,6 +105,27 @@ html.bq-think-run .qwen-chat-v2-dropdown-menu-popup:not([data-bq-pos]){visibilit
       await frame();
     }
     document.querySelectorAll('[data-bq-pos]').forEach(n => n.removeAttribute('data-bq-pos'));
+  };
+
+  let shield = null;
+
+  const raise = () => {
+    if (shield) return;
+    shield = document.createElement('div');
+    shield.id = 'bq-think-shield';
+    shield.addEventListener('click', () => {
+      setTimeout(() => {
+        if (!livePopup()) return;
+        const t = trigger();
+        if (t) clickable(t).click();
+      }, 60);
+    });
+    (document.body || document.documentElement).appendChild(shield);
+  };
+
+  const drop = () => {
+    if (shield) shield.remove();
+    shield = null;
   };
 
   const setLabel = l => {
@@ -148,16 +171,19 @@ html.bq-think-run .qwen-chat-v2-dropdown-menu-popup:not([data-bq-pos]){visibilit
         keep = true;
         return;
       }
+      raise();
       await track(pill);
       await sleep(80);
       setLabel(readLabel());
     } finally {
       if (keep) {
         root.classList.remove('bq-think-run');
+        drop();
       } else {
         closeDrawer();
         await sleep(300);
         root.classList.remove('bq-think-run');
+        drop();
       }
       busy = false;
     }
