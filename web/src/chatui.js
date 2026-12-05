@@ -52,13 +52,15 @@ html.mobile .message-input-wrapper .message-input-column-footer{display:flex!imp
 html.mobile .message-input-wrapper .message-input-column-footer>.message-input-right-button{margin-left:auto}
 html.mobile .message-input-wrapper .message-input-column-file{margin-bottom:10px!important}
 html.mobile .message-input-textarea,html.mobile .message-input-highlight,html.mobile .message-input-textarea.message-input-textarea-separation,html.mobile .message-input-highlight.message-input-textarea-separation{font-size:16px!important;line-height:22px!important;min-height:22px!important;max-height:132px!important;padding:0!important}
-html.mobile .message-input-wrapper .message-input-right-button{gap:10px!important;align-items:center!important}
-html.mobile .message-input-wrapper .mode-select .mode-select-open{width:24px!important;height:24px!important;font-size:15px!important}
-html.mobile .message-input-wrapper .record-btn,html.mobile .message-input-wrapper .record-btn-container{width:24px!important;height:24px!important}
-html.mobile .message-input-wrapper .record-btn .microphone-icon,html.mobile .message-input-wrapper .record-btn-container .microphone-icon{font-size:14px!important}
-html.mobile .message-input-wrapper .message-input-right-button .message-input-right-button-send,html.mobile .message-input-wrapper .chat-prompt-send-button .send-button,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button{width:24px!important;height:24px!important;min-width:24px!important}
-html.mobile .message-input-wrapper .chat-prompt-send-button .send-button .icon-send,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button .icon-stop{font-size:13px!important}
-html.mobile .message-input-wrapper .message-input-right-button-video-credits{height:24px!important}
+html.mobile .message-input-wrapper{--bq-btn:30px;--bq-ic:17px}
+html.mobile .message-input-wrapper .message-input-right-button{gap:14px!important;align-items:center!important}
+html.mobile .message-input-wrapper .mode-select.mode-select-with-subconfig{flex:0 1 auto!important}
+html.mobile .message-input-wrapper .mode-select .mode-select-open{width:var(--bq-btn)!important;height:var(--bq-btn)!important;font-size:19px!important}
+html.mobile .message-input-wrapper .record-btn,html.mobile .message-input-wrapper .record-btn-container{width:var(--bq-btn)!important;height:var(--bq-btn)!important}
+html.mobile .message-input-wrapper .record-btn .microphone-icon,html.mobile .message-input-wrapper .record-btn-container .microphone-icon{font-size:var(--bq-ic)!important}
+html.mobile .message-input-wrapper .message-input-right-button .message-input-right-button-send,html.mobile .message-input-wrapper .chat-prompt-send-button .send-button,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button{width:var(--bq-btn)!important;height:var(--bq-btn)!important;min-width:var(--bq-btn)!important}
+html.mobile .message-input-wrapper .chat-prompt-send-button .send-button .icon-send,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button .icon-stop,html.mobile .message-input-wrapper .omb__icon{font-size:16px!important}
+html.mobile .message-input-wrapper .message-input-right-button-video-credits{height:var(--bq-btn)!important}
 .chat-message-input-fixed .scroll-down-button{padding:4px!important}
 .chat-message-input-fixed .scroll-down-button .scroll-down-button-icon{font-size:18px!important}
 

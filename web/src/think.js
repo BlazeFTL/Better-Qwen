@@ -11,13 +11,15 @@
   } catch {}
 
   const css = `
-.bq-think{display:inline-flex;align-items:center;gap:4px;height:24px;margin:0 0 0 8px;padding:0 6px;border:0;border-radius:12px;background:transparent;color:var(--text-primary,#1d1d1f);font-family:inherit;font-size:13px;font-weight:500;line-height:1;cursor:pointer;flex:0 0 auto;-webkit-tap-highlight-color:transparent}
+.bq-think{display:inline-flex;align-items:center;gap:5px;height:30px;margin:0 0 0 10px;padding:0 9px;border:0;border-radius:15px;background:transparent;color:var(--text-primary,#1d1d1f);font-family:inherit;font-size:14px;font-weight:500;line-height:1;cursor:pointer;flex:0 0 auto;-webkit-tap-highlight-color:transparent}
 .bq-think:active{background:rgba(6,10,38,.07)}
-.bq-think i{display:block;width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:4.5px solid currentColor;opacity:.65}
+.bq-think i{display:block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid currentColor;opacity:.65}
 .bq-think[data-na]{opacity:.45}
 html:not(.mobile) .bq-think{display:none}
 html.bq-think-run .mode-selector-drawer{opacity:0!important;pointer-events:none!important}
 html.bq-think-run .mode-selector-drawer *{transition:none!important;animation:none!important}
+html.bq-think-run .qwen-chat-v2-dropdown-menu-popup{transition:none!important;animation:none!important}
+html.bq-think-run .qwen-chat-v2-dropdown-menu-popup:not([data-bq-pos]){visibility:hidden!important}
 `;
 
   const style = document.createElement('style');
@@ -56,6 +58,52 @@ html.bq-think-run .mode-selector-drawer *{transition:none!important;animation:no
       const r = n.getBoundingClientRect();
       return r.width > 2 && r.height > 2 && getComputedStyle(n).display !== 'none';
     });
+
+  const livePopup = () =>
+    Array.from(document.querySelectorAll('.qwen-chat-v2-dropdown-menu-popup')).find(n => {
+      if (n.parentElement && n.parentElement.closest('.qwen-chat-v2-dropdown-menu-popup')) return false;
+      const r = n.getBoundingClientRect();
+      return r.width > 2 && r.height > 2 && getComputedStyle(n).display !== 'none';
+    }) || null;
+
+  const frame = () => new Promise(r => requestAnimationFrame(r));
+
+  const anchor = (pop, pill) => {
+    const r = pill.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    const vw = document.documentElement.clientWidth || innerWidth;
+    const left = Math.max(8, Math.min(r.left, vw - w - 8));
+    let top = r.top - h - 8;
+    if (top < 8) top = Math.max(8, Math.min(r.bottom + 8, innerHeight - h - 8));
+    const st = pop.style;
+    st.setProperty('position', 'fixed', 'important');
+    st.setProperty('left', left + 'px', 'important');
+    st.setProperty('top', top + 'px', 'important');
+    st.setProperty('right', 'auto', 'important');
+    st.setProperty('bottom', 'auto', 'important');
+    st.setProperty('margin', '0', 'important');
+    st.setProperty('transform', 'none', 'important');
+    const b = pop.getBoundingClientRect();
+    const dx = left - b.left;
+    const dy = top - b.top;
+    if (Math.abs(dx) > 0.5) st.setProperty('left', left + dx + 'px', 'important');
+    if (Math.abs(dy) > 0.5) st.setProperty('top', top + dy + 'px', 'important');
+    if (!pop.hasAttribute('data-bq-pos')) pop.setAttribute('data-bq-pos', '1');
+  };
+
+  const track = async pill => {
+    const t0 = performance.now();
+    for (;;) {
+      const pop = livePopup();
+      if (!pop) break;
+      const p = pill.isConnected ? pill : document.querySelector('.bq-think');
+      if (p) anchor(pop, p);
+      if (performance.now() - t0 > 30000) break;
+      await frame();
+    }
+    document.querySelectorAll('[data-bq-pos]').forEach(n => n.removeAttribute('data-bq-pos'));
+  };
 
   const setLabel = l => {
     if (!l || l === label) return;
@@ -100,7 +148,7 @@ html.bq-think-run .mode-selector-drawer *{transition:none!important;animation:no
         keep = true;
         return;
       }
-      await waitFor(() => !popupOpen(), 30000, 120);
+      await track(pill);
       await sleep(80);
       setLabel(readLabel());
     } finally {
