@@ -42,6 +42,7 @@ body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;point
 
 html.mobile .message-input-wrapper,html.mobile .message-input-wrapper.message-input-wrapper-expand{padding:0 13px!important;margin:6px 0 10px!important}
 html.mobile .message-input-wrapper .message-input-container,html.mobile .message-input-wrapper .message-input-container.message-input-container-separation{box-sizing:content-box;border-radius:22px!important;padding:15px 16px 12px!important}
+html.mobile .message-input-wrapper .message-input-container{transition:box-shadow .2s ease-in-out!important}
 html.mobile .message-input-wrapper .message-input-container-area{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:0!important;row-gap:19px!important}
 html.mobile .message-input-wrapper .message-input-container-area>.message-input-editor{order:-1;flex:1 0 100%!important;width:100%!important;min-width:0}
 html.mobile .message-input-wrapper .message-input-container-area>.mode-select{order:1}
@@ -179,6 +180,25 @@ html.mobile .smrm-pagination{margin-top:4px}
       if (!el) return;
       e.preventDefault();
       run(el, keyOf(el));
+    },
+    true
+  );
+
+  document.addEventListener(
+    'input',
+    e => {
+      const t = e.target;
+      if (!t || t.tagName !== 'TEXTAREA' || !t.classList.contains('message-input-textarea')) return;
+      const lh = parseFloat(getComputedStyle(t).lineHeight);
+      if (!lh) return;
+      t.style.height = 'auto';
+      const max = lh * (document.documentElement.classList.contains('mobile') ? 4.9 : 8.5);
+      let h = Math.max(t.scrollHeight, lh);
+      if (h > max) {
+        h = max;
+        t.style.overflowY = 'auto';
+      } else t.style.overflowY = 'hidden';
+      t.style.height = h + 'px';
     },
     true
   );

@@ -218,4 +218,5 @@ html.bq-think-run .qwen-chat-v2-dropdown-menu-popup:not([data-bq-pos]){visibilit
   };
 
   BQ.watch(place);
+  BQ.watchFast(place);
 })();

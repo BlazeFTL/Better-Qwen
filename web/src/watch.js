@@ -78,6 +78,40 @@
     kick();
   };
 
+  const fast = [];
+  let fmo = null;
+  const hot = (t) =>
+    t.nodeType === 1 &&
+    (t.classList.contains("message-input-container-area") ||
+      t.classList.contains("message-input-column-footer") ||
+      t.classList.contains("message-input-container") ||
+      (t.parentElement && t.parentElement.classList.contains("message-input-container")));
+
+  BQ.watchFast = (fn) => {
+    fast.push(fn);
+    if (fmo) return;
+    const go = () => {
+      const d = document.documentElement;
+      if (!d) return setTimeout(go, 10);
+      fmo = new MutationObserver((recs) => {
+        let list = null;
+        for (const r of recs) {
+          if (!r.addedNodes.length || !hot(r.target)) continue;
+          if (!list) list = [];
+          for (const n of r.addedNodes) if (n.nodeType === 1) list.push(n);
+        }
+        if (!list || !list.length) return;
+        for (const f of fast) {
+          try {
+            f(list);
+          } catch {}
+        }
+      });
+      fmo.observe(d, { childList: true, subtree: true });
+    };
+    go();
+  };
+
   BQ.poke = (els) => {
     if (!full) els.forEach((e) => nodes.add(e));
     kick();

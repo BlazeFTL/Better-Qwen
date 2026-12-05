@@ -111,6 +111,7 @@
     if (!document.documentElement) return setTimeout(start, 10);
     BQ.blocker.init();
     BQ.watch(inject);
+    BQ.watchFast(inject);
   }
   start();
 })();
