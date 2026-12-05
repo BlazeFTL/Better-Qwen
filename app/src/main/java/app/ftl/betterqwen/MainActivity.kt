@@ -32,12 +32,40 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.io.File
 import java.net.InetAddress
+
+private val CHROME_VERSION = Regex("""\bChrome/(\d+(?:\.\d+)*)""")
+
+private fun deriveUa(ua: String): String =
+    ua.replace(Regex(""";\s*wv(?=\))"""), "")
+        .replace(Regex("""\bVersion/\d+(?:\.\d+)*\s*"""), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+
+private fun uaMetadata(ua: String): UserAgentMetadata {
+    val b = UserAgentMetadata.Builder().setPlatform("Android").setMobile(true)
+    val full = CHROME_VERSION.find(ua)?.groupValues?.get(1)
+    if (full != null) {
+        val major = full.substringBefore('.')
+        val brands = listOf(
+            UserAgentMetadata.BrandVersion.Builder().setBrand("Not/A)Brand").setMajorVersion("8").setFullVersion("8.0.0.0").build(),
+            UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build(),
+            UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setMajorVersion(major).setFullVersion(full).build()
+        )
+        b.setFullVersion(full).setBrandVersionList(brands)
+    }
+    b.setArchitecture("").setBitness(UserAgentMetadata.BITNESS_DEFAULT)
+    Regex("""Android\s+(\d+(?:\.\d+)*)""").find(ua)?.groupValues?.get(1)?.let { b.setPlatformVersion(it) }
+    Regex("""Android\s+[\d.]+;\s*([^;)]+)""").find(ua)?.groupValues?.get(1)?.trim()
+        ?.substringBefore(" Build/")?.trim()?.takeIf { it.isNotEmpty() }?.let { b.setModel(it) }
+    return b.build()
+}
 
 class MainActivity : AppCompatActivity() {
 
@@ -220,7 +248,14 @@ class MainActivity : AppCompatActivity() {
         s.builtInZoomControls = false
         s.safeBrowsingEnabled = false
         web.setBackgroundColor(ContextCompat.getColor(this, R.color.bg))
-        s.userAgentString = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
+        val ua = deriveUa(s.userAgentString)
+        s.userAgentString = ua
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet<String>())
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            WebSettingsCompat.setUserAgentMetadata(s, uaMetadata(ua))
+        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, false)
         }
