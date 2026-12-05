@@ -166,9 +166,31 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     return true;
   };
 
-  const scan = () => {
+  const PRE = 'pre.qwen-markdown-code';
+
+  const io =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(
+          es => {
+            const hit = [];
+            es.forEach(e => {
+              if (e.isIntersecting) {
+                io.unobserve(e.target);
+                hit.push(e.target);
+              }
+            });
+            if (hit.length) BQ.poke(hit);
+          },
+          { rootMargin: '100% 0px' }
+        )
+      : null;
+
+  const scan = list => {
     if (cur && !cur.isConnected) cur = null;
-    document.querySelectorAll('pre.qwen-markdown-code').forEach(pre => {
+    const set = new Set(BQ.find(list, PRE));
+    BQ.up(list, PRE).forEach(p => set.add(p));
+    const todo = [];
+    set.forEach(pre => {
       const body = pre.querySelector(':scope > .qwen-markdown-code-body');
       const header = pre.querySelector('.qwen-markdown-code-header');
       const actions = pre.querySelector('.qwen-markdown-code-header-actions');
@@ -181,21 +203,25 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
       if (!actions.querySelector('.ftl-btn')) actions.appendChild(makeBtn());
       if (!pre.querySelector(':scope > .ftl-more')) pre.appendChild(makeMore());
       if (pre.dataset.ftlFull === '1' || pre.dataset.ftlLong === '1') return;
-
-      const lh = lineHeight(body);
-      pre.style.setProperty('--ftl-h', `${Math.round(PAD + (LINES - 0.4) * lh)}px`);
-      if (body.scrollHeight - body.clientHeight > 4) pre.dataset.ftlLong = '1';
+      todo.push([pre, body]);
     });
+
+    if (todo.length) {
+      const hidden = [];
+      const live = todo.filter(([pre, body]) => {
+        if (body.clientHeight > 0) return true;
+        hidden.push(pre);
+        return false;
+      });
+      if (io) hidden.forEach(pre => io.observe(pre));
+      const lhs = live.map(([, body]) => lineHeight(body));
+      live.forEach(([pre], i) => pre.style.setProperty('--ftl-h', `${Math.round(PAD + (LINES - 0.4) * lhs[i])}px`));
+      const long = live.filter(([, body]) => body.scrollHeight - body.clientHeight > 4);
+      long.forEach(([pre]) => {
+        pre.dataset.ftlLong = '1';
+      });
+    }
     if (cur) pop(cur);
-  };
-
-  let raf = 0;
-  const schedule = () => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      scan();
-    });
   };
 
   document.addEventListener(
@@ -218,6 +244,5 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     if (e.key === 'Escape' && cur) close(false);
   });
 
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
-  scan();
+  BQ.watch(scan);
 })();

@@ -2,6 +2,8 @@
   'use strict';
   if (!document.documentElement) return setTimeout(boot, 10);
 
+  const BQ = (globalThis.BQ = globalThis.BQ || {});
+
   const CODE = new Set(
     'js mjs cjs jsx ts tsx kt kts java py rb go rs c h cc cpp hpp cs php swift sh bash zsh bat cmd ps1 lua dart sql json jsonc xml yaml yml toml ini html htm css scss sass less vue svelte gradle properties smali pro'.split(' ')
   );
@@ -58,8 +60,8 @@
     if (!style.isConnected) attach();
   }).observe(document.documentElement, { childList: true });
 
-  const tag = () => {
-    document.querySelectorAll('.message-input-column-file .fileitem-btn').forEach(b => {
+  const tag = list => {
+    BQ.find(list, '.message-input-column-file .fileitem-btn').forEach(b => {
       const e = b.querySelector('.fileitem-file-name-ext');
       const x = (e ? e.textContent : '').replace(/^\./, '').trim().toLowerCase();
       const s = b.querySelector('.fileitem-file-size');
@@ -70,14 +72,5 @@
     });
   };
 
-  let raf = 0;
-  new MutationObserver(() => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      tag();
-    });
-  }).observe(document.documentElement, { childList: true, subtree: true });
-
-  tag();
+  BQ.watch(tag);
 })();

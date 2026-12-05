@@ -2,7 +2,9 @@
   'use strict';
   if (!document.documentElement) return setTimeout(boot, 10);
 
+  const BQ = (globalThis.BQ = globalThis.BQ || {});
   const ZOOM = 0.73;
+  const ROOT = 0.706;
   const THUMB = 88;
   const GAP = 8;
   const RADIUS = 12;
@@ -35,6 +37,47 @@ html.mobile .chat-user-message-container .chat-user-message,.chat-user-message-c
 .response-message-footer .qwen-chat-package-comp-new-action-more-popover{order:6}
 .response-message-footer .qwen-chat-package-comp-new-action-control-container-regenerate{order:7;margin-left:auto!important}
 body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;pointer-events:none!important;transition:none!important;animation:none!important}
+
+#chat-message-container>.qwen-chat-message-select-turn:not(:nth-last-child(-n+3)){content-visibility:auto;contain-intrinsic-size:auto 420px}
+
+html.mobile .message-input-wrapper,html.mobile .message-input-wrapper.message-input-wrapper-expand{padding:0 13px!important;margin:6px 0 10px!important}
+html.mobile .message-input-wrapper .message-input-container,html.mobile .message-input-wrapper .message-input-container.message-input-container-separation{box-sizing:content-box;border-radius:22px!important;padding:15px 16px 12px!important}
+html.mobile .message-input-wrapper .message-input-container-area{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:0!important;row-gap:19px!important}
+html.mobile .message-input-wrapper .message-input-container-area>.message-input-editor{order:-1;flex:1 0 100%!important;width:100%!important;min-width:0}
+html.mobile .message-input-wrapper .message-input-container-area>.mode-select{order:1}
+html.mobile .message-input-wrapper .message-input-container-area>.bq-think{order:2}
+html.mobile .message-input-wrapper .message-input-container-area>.message-input-right-button{order:3;margin-left:auto}
+html.mobile .message-input-wrapper .message-input-container-area:has(>.message-input-editor:only-child){row-gap:0!important}
+html.mobile .message-input-wrapper .message-input-column-footer{display:flex!important;align-items:center!important;justify-content:flex-start!important;margin-top:19px!important}
+html.mobile .message-input-wrapper .message-input-column-footer>.message-input-right-button{margin-left:auto}
+html.mobile .message-input-wrapper .message-input-column-file{margin-bottom:10px!important}
+html.mobile .message-input-textarea,html.mobile .message-input-highlight,html.mobile .message-input-textarea.message-input-textarea-separation,html.mobile .message-input-highlight.message-input-textarea-separation{font-size:16px!important;line-height:22px!important;min-height:22px!important;max-height:132px!important;padding:0!important}
+html.mobile .message-input-wrapper{--bq-btn:30px;--bq-ic:17px}
+html.mobile .message-input-wrapper .message-input-right-button{gap:14px!important;align-items:center!important}
+html.mobile .message-input-wrapper .mode-select.mode-select-with-subconfig{flex:0 1 auto!important}
+html.mobile .message-input-wrapper .mode-select .mode-select-open{width:var(--bq-btn)!important;height:var(--bq-btn)!important;font-size:19px!important}
+html.mobile .message-input-wrapper .record-btn,html.mobile .message-input-wrapper .record-btn-container{width:var(--bq-btn)!important;height:var(--bq-btn)!important}
+html.mobile .message-input-wrapper .record-btn .microphone-icon,html.mobile .message-input-wrapper .record-btn-container .microphone-icon{font-size:var(--bq-ic)!important}
+html.mobile .message-input-wrapper .message-input-right-button .message-input-right-button-send,html.mobile .message-input-wrapper .chat-prompt-send-button .send-button,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button{width:var(--bq-btn)!important;height:var(--bq-btn)!important;min-width:var(--bq-btn)!important}
+html.mobile .message-input-wrapper .chat-prompt-send-button .send-button .icon-send,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button .icon-stop,html.mobile .message-input-wrapper .omb__icon{font-size:16px!important}
+html.mobile .message-input-wrapper .message-input-right-button-video-credits{height:var(--bq-btn)!important}
+.chat-message-input-fixed .scroll-down-button{padding:4px!important}
+.chat-message-input-fixed .scroll-down-button .scroll-down-button-icon{font-size:18px!important}
+
+html.mobile .qwen-chat-mobile-chat-status-card:not(.chat-response-message-render-flow *){zoom:${ROOT}}
+html.mobile .qwen-chat-thinking-tool-status-card-wraper:not(.chat-response-message-render-flow *),html.mobile .qwen-chat-tool-status-card-wraper:not(.chat-response-message-render-flow *){zoom:${ROOT}}
+
+html.mobile .smrm-tip{zoom:${ROOT}}
+html.mobile .smrm-card__header,html.mobile .smrm-card__footer,html.mobile .smrm-card__scroll-up,html.mobile .smrm-card__scroll-down{zoom:${ROOT}}
+html.mobile:not(.is-tablet) .smrm-card__content{padding:0 1rem 3.6rem!important}
+html.mobile:not(.is-tablet) .smrm-card__header{height:3rem!important;padding:0 1.5rem!important}
+html.mobile .smrm-pagination{margin-top:4px}
+
+.response-message-footer .qwen-chat-package-comp-new-action-control-edited-container,.response-message-footer .qwen-chat-package-comp-new-action-control-siblings-wrapper{height:36px!important}
+.response-message-footer .qwen-chat-ui-packages-siblings{letter-spacing:0!important}
+.response-message-footer .qwen-chat-ui-packages-siblings .qwen-chat-ui-packages-siblings-active-icon{width:16px!important;height:16px!important;font-size:16px!important}
+.response-message-footer .qwen-chat-ui-packages-siblings .qwen-chat-ui-packages-siblings-text{margin:0 2px!important;font-size:13px!important;line-height:20px!important;letter-spacing:0!important}
+.response-message-footer .qwen-chat-package-comp-new-action-control-siblings-container .qwen-chat-package-comp-new-action-control-siblings-text{font-size:13px!important;line-height:20px!important}
 `;
 
   const style = document.createElement('style');
@@ -56,21 +99,22 @@ body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;point
   const svg = id =>
     `<svg width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><use href="#${id}" xlink:href="#${id}"></use></svg>`;
 
-  const inject = () => {
-    document
-      .querySelectorAll('.response-message-footer .qwen-chat-package-comp-new-action-control-icons')
-      .forEach(box => {
-        ACTS.forEach(([key, label, icon]) => {
-          if (box.querySelector(`.ftl-act-${key}`)) return;
-          const d = document.createElement('div');
-          d.setAttribute('role', 'button');
-          d.setAttribute('aria-label', label);
-          d.tabIndex = 0;
-          d.className = `qwen-chat-package-comp-new-action-control-container ftl-act ftl-act-${key}`;
-          d.innerHTML = `<span role="img" aria-hidden="true" class="anticon qwen-chat-package-comp-new-action-control-icon">${svg(icon)}</span>`;
-          box.appendChild(d);
-        });
+  const BOX = '.response-message-footer .qwen-chat-package-comp-new-action-control-icons';
+
+  const inject = list => {
+    BQ.find(list, BOX).forEach(box => {
+      if (box.querySelector(':scope > .ftl-act-bad')) return;
+      ACTS.forEach(([key, label, icon]) => {
+        if (box.querySelector(`:scope > .ftl-act-${key}`)) return;
+        const d = document.createElement('div');
+        d.setAttribute('role', 'button');
+        d.setAttribute('aria-label', label);
+        d.tabIndex = 0;
+        d.className = `qwen-chat-package-comp-new-action-control-container ftl-act ftl-act-${key}`;
+        d.innerHTML = `<span role="img" aria-hidden="true" class="anticon qwen-chat-package-comp-new-action-control-icon">${svg(icon)}</span>`;
+        box.appendChild(d);
       });
+    });
   };
 
   let busy = false;
@@ -139,14 +183,5 @@ body[data-ftl-proxy] .qwen-chat-v2-dropdown-menu-popup{opacity:0!important;point
     true
   );
 
-  let raf = 0;
-  new MutationObserver(() => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      inject();
-    });
-  }).observe(document.documentElement, { childList: true, subtree: true });
-
-  inject();
+  BQ.watch(inject);
 })();

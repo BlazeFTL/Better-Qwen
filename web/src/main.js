@@ -100,22 +100,17 @@
   BQ.closeLayer = closeLayer;
   globalThis.__bqBack = () => BQ.blocker.back() || BQ.ui.back() || (BQ.codeBack && BQ.codeBack()) || closeLayer() || closeSidebar();
 
-  function inject() {
-    document.querySelectorAll(".message-input-right-button").forEach((c) => {
+  function inject(list) {
+    BQ.find(list, ".message-input-right-button").forEach((c) => {
       if (c.querySelector(".bq-plus")) return;
-      const scope = c.closest(".message-input-container-area") || c.parentElement;
+      const scope = c.closest(".message-input-container-area") || c.closest(".message-input-container") || c.parentElement;
       c.insertBefore(BQ.ui.makeButton(scope), c.firstChild);
     });
   }
   function start() {
     if (!document.documentElement) return setTimeout(start, 10);
     BQ.blocker.init();
-    let raf = 0;
-    new MutationObserver(() => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(inject);
-    }).observe(document.documentElement, { childList: true, subtree: true });
-    inject();
+    BQ.watch(inject);
   }
   start();
 })();

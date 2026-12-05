@@ -788,7 +788,18 @@ textarea.bad{border-color:var(--bad)}
       place();
       schedule();
     });
-    setInterval(tick, 400);
+    const loop = () =>
+      setTimeout(() => {
+        if (!document.hidden) tick();
+        loop();
+      }, st.open ? 400 : 900);
+    loop();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) tick();
+    });
+    BQ.watch((list) => {
+      if (!list) tick();
+    });
     tick();
   }
 
