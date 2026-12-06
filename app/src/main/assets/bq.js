@@ -1,8 +1,70 @@
 (function(){if(window.top!==window||window.__bqLoaded)return;window.__bqLoaded=1;
 (() => {
   const TOKEN = "__BQ_TOKEN__";
+  const CHAN = "__BQ_CHAN__";
   const nativeFetch = window.fetch.bind(window);
   const BQ = (globalThis.BQ = globalThis.BQ || {});
+
+  const fake = new WeakMap();
+  const nts = Function.prototype.toString;
+  const tsp = new Proxy(nts, {
+    apply: (t, th, a) => {
+      const s = fake.get(th);
+      return s !== undefined ? s : Reflect.apply(t, th, a);
+    }
+  });
+  fake.set(tsp, nts.call(nts));
+  Object.defineProperty(Function.prototype, "toString", { value: tsp, writable: true, configurable: true, enumerable: false });
+
+  BQ.hook = (proto, name, fn) => {
+    let o = proto;
+    let d;
+    while (o && !(d = Object.getOwnPropertyDescriptor(o, name))) o = Object.getPrototypeOf(o);
+    if (!d || typeof d.value !== "function") return;
+    const orig = d.value;
+    const p = new Proxy(orig, { apply: (t, th, a) => fn(t, th, a) });
+    fake.set(p, tsp.call(orig));
+    Object.defineProperty(o, name, { ...d, value: p });
+  };
+
+  let NATIVE = null;
+  const pend = new Map();
+  let seq = 0;
+
+  const chan = () => {
+    if (NATIVE) return NATIVE;
+    const n = window[CHAN];
+    if (!n) return null;
+    try {
+      delete window[CHAN];
+    } catch {}
+    n.onmessage = (e) => {
+      try {
+        const m = JSON.parse(e.data);
+        const r = pend.get(m.id);
+        if (r) {
+          pend.delete(m.id);
+          r(m.v);
+        }
+      } catch {}
+    };
+    return (NATIVE = n);
+  };
+  chan();
+
+  const call = (a, d) =>
+    new Promise((res) => {
+      const n = chan();
+      if (!n) return res(null);
+      const id = ++seq;
+      pend.set(id, res);
+      try {
+        n.postMessage(JSON.stringify({ a, id, d }));
+      } catch {
+        pend.delete(id);
+        res(null);
+      }
+    });
 
   function toB64(blob) {
     return new Promise((res, rej) => {
@@ -15,14 +77,16 @@
 
   async function bqFetch(m) {
     const q = new URLSearchParams({
-      t: TOKEN,
       u: m.url,
-      h: JSON.stringify(m.headers || {}),
       max: String(m.maxBytes || 60e6),
       to: String(m.timeout || 60000)
     });
     try {
-      const r = await nativeFetch("/__bq/fetch?" + q.toString(), { cache: "no-store", credentials: "omit" });
+      const r = await nativeFetch("/__bq/fetch?" + q.toString(), {
+        cache: "no-store",
+        credentials: "omit",
+        headers: { "X-BQ-T": TOKEN, "X-BQ-H": JSON.stringify(m.headers || {}) }
+      });
       const err = r.headers.get("X-BQ-Error");
       if (err) return { ok: false, status: 0, error: decodeURIComponent(err) };
       const status = Number(r.headers.get("X-BQ-Status")) || 0;
@@ -47,6 +111,11 @@
       return {};
     }
   };
+  const write = (d) => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(d));
+    } catch {}
+  };
 
   globalThis.__bqApi = {
     runtime: {
@@ -56,17 +125,23 @@
       local: {
         get: async (keys) => {
           const d = read();
+          if ("token" in d && chan()) {
+            const t = d.token;
+            delete d.token;
+            write(d);
+            if (t) await call("tokset", { v: String(t) });
+          }
           const out = {};
-          (Array.isArray(keys) ? keys : [keys]).forEach((k) => {
-            if (k in d) out[k] = d[k];
-          });
+          for (const k of Array.isArray(keys) ? keys : [keys]) {
+            if (k === "token") out.token = (await call("tokget")) || "";
+            else if (k in d) out[k] = d[k];
+          }
           return out;
         },
         set: async (o) => {
-          const d = Object.assign(read(), o);
-          try {
-            localStorage.setItem(KEY, JSON.stringify(d));
-          } catch {}
+          const { token, ...rest } = o;
+          if (token !== undefined) await call("tokset", { v: String(token) });
+          write(Object.assign(read(), rest));
         }
       }
     }
@@ -74,11 +149,7 @@
 
   BQ.android = {
     async pickFolder(onStatus) {
-      const info = await new Promise((res) => {
-        window.__bqFolder = res;
-        window.BQNative.pickFolder();
-      });
-      delete window.__bqFolder;
+      const info = await call("pick");
       if (!info) return null;
       const R = BQ.readers._;
       const sel = info.files.filter((f) => R.included(f.path) && f.size <= R.MAX_FILE);
@@ -91,7 +162,7 @@
             const k = next++;
             const f = sel[k];
             try {
-              const r = await nativeFetch("/__bq/file?t=" + TOKEN + "&id=" + f.id, { cache: "no-store" });
+              const r = await nativeFetch("/__bq/file?id=" + f.id, { cache: "no-store", headers: { "X-BQ-T": TOKEN } });
               const file = new File([await r.blob()], f.path.split("/").pop());
               Object.defineProperty(file, "webkitRelativePath", { value: info.name + "/" + f.path });
               out[k] = file;
@@ -105,23 +176,23 @@
     }
   };
 
-  function saveUrl(href, name) {
-    nativeFetch(href)
+  function saveUrl(href, name, type) {
+    return nativeFetch(href)
       .then((r) => r.blob())
-      .then(async (b) => window.BQNative.saveFile(name || "download", b.type || "application/octet-stream", await toB64(b)))
+      .then(async (b) => call("save", { name: name || "download", mime: b.type || type || "application/octet-stream", b64: await toB64(b) }))
       .catch(() => {});
   }
+  BQ.saveUrl = saveUrl;
 
   const blobLike = (h) => /^(blob:|data:)/.test(h || "");
 
-  const origClick = HTMLAnchorElement.prototype.click;
-  HTMLAnchorElement.prototype.click = function () {
-    if (this.hasAttribute("download") && blobLike(this.href)) {
-      saveUrl(this.href, this.getAttribute("download"));
+  BQ.hook(HTMLElement.prototype, "click", (t, th, a) => {
+    if (th instanceof HTMLAnchorElement && th.hasAttribute("download") && blobLike(th.href)) {
+      saveUrl(th.href, th.getAttribute("download"));
       return;
     }
-    return origClick.apply(this, arguments);
-  };
+    return Reflect.apply(t, th, a);
+  });
 
   document.addEventListener(
     "click",
@@ -969,12 +1040,13 @@
     } catch {}
   };
 
-  const click = HTMLInputElement.prototype.click;
-  HTMLInputElement.prototype.click = function () {
-    fix(this);
-    if (this.type === "file") conceal();
-    return click.apply(this, arguments);
-  };
+  globalThis.BQ.hook(HTMLElement.prototype, "click", (t, th, a) => {
+    if (th instanceof HTMLInputElement) {
+      fix(th);
+      if (th.type === "file") conceal();
+    }
+    return Reflect.apply(t, th, a);
+  });
   document.addEventListener("click", (e) => fix(e.target), true);
 })();
 
@@ -1560,18 +1632,47 @@ html.mobile .smrm-pagination{margin-top:4px}
 
   const BOX = '.response-message-footer .qwen-chat-package-comp-new-action-control-icons';
 
+  const nativeHas = (foot, a) => {
+    const href = '#' + a[2];
+    for (const u of foot.querySelectorAll('use')) {
+      if (u.closest('.ftl-act')) continue;
+      if ((u.getAttribute('href') || u.getAttribute('xlink:href')) === href) return true;
+    }
+    for (const e of foot.querySelectorAll('[aria-label]')) {
+      if (e.closest('.ftl-act')) continue;
+      if (a[3].test((e.getAttribute('aria-label') || '').trim())) return true;
+    }
+    return false;
+  };
+
   const inject = list => {
-    BQ.find(list, BOX).forEach(box => {
-      if (box.querySelector(':scope > .ftl-act-bad')) return;
-      ACTS.forEach(([key, label, icon]) => {
-        if (box.querySelector(`:scope > .ftl-act-${key}`)) return;
+    const set = new Set(BQ.find(list, BOX));
+    BQ.up(list, BOX).forEach(b => set.add(b));
+    set.forEach(box => {
+      const foot = box.closest('.response-message-footer') || box;
+      ACTS.forEach(a => {
+        const [key, label, icon] = a;
+        const cur = box.querySelector(`:scope > .ftl-act-${key}`);
+        if (nativeHas(foot, a)) {
+          if (cur) cur.remove();
+          return;
+        }
+        if (cur) return;
         const d = document.createElement('div');
         d.setAttribute('role', 'button');
         d.setAttribute('aria-label', label);
         d.tabIndex = 0;
         d.className = `qwen-chat-package-comp-new-action-control-container ftl-act ftl-act-${key}`;
         d.innerHTML = `<span role="img" aria-hidden="true" class="anticon qwen-chat-package-comp-new-action-control-icon">${svg(icon)}</span>`;
-        box.appendChild(d);
+        const copy =
+          key === 'voice' &&
+          Array.from(box.children).find(
+            c =>
+              !c.classList.contains('ftl-act') &&
+              (c.querySelector('use[href="#appicon-copy"]') || /^copy$/i.test(c.getAttribute('aria-label') || ''))
+          );
+        if (copy) copy.after(d);
+        else box.appendChild(d);
       });
     });
   };
@@ -2078,6 +2179,16 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
   let cur = null;
 
   const IDLE = 1200;
+  let genAt = 0;
+  let genVal = false;
+  const gen = () => {
+    const n = performance.now();
+    if (n - genAt > 150) {
+      genVal = !!document.querySelector('.stop-button,.icon-stop');
+      genAt = n;
+    }
+    return genVal;
+  };
   const S = new WeakMap();
   const bodyOf = pre => pre.querySelector(':scope > .qwen-markdown-code-body');
   const streaming = pre => !!pre.querySelector('.qwen-markdown-code-body-streaming');
@@ -2107,12 +2218,11 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     const h = body.scrollHeight;
     if (s.h > 0 && h > s.h + 2) s.t = now;
     s.h = h;
-    const cls = streaming(pre);
     clearTimeout(s.timer);
-    if (cls || now - s.t < IDLE) {
+    if (gen() && (streaming(pre) || now - s.t < IDLE)) {
       if (pre.dataset.ftlLive !== '1') pre.dataset.ftlLive = '1';
       tail(pre, body, s);
-      if (!cls) s.timer = setTimeout(() => upd(pre), IDLE + 50);
+      s.timer = setTimeout(() => upd(pre), 500);
     } else if (pre.dataset.ftlLive === '1') {
       delete pre.dataset.ftlLive;
       if (pre.dataset.ftlFull !== '1') body.scrollTop = 0;
@@ -3200,4 +3310,5 @@ textarea.bad{border-color:var(--bad)}
 })();
 
 ;(function(){var css=".bq-plus{width:var(--bq-btn,30px);height:var(--bq-btn,30px);min-width:var(--bq-btn,30px);border-radius:50%;border:0;padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;color:inherit;cursor:pointer;flex:0 0 auto}\n.bq-plus svg{width:var(--bq-ic,17px);height:var(--bq-ic,17px)}\n.bq-plus:active{opacity:.65}\n#bq-menu{position:fixed;z-index:2147483000;width:252px;max-width:calc(100vw - 16px);max-height:calc(100vh - 96px);overflow:auto;padding:6px;border-radius:16px;background:#fff;color:#1d1d1f;box-shadow:0 8px 30px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.06);font-size:14px;line-height:1.3;font-family:inherit}\nhtml.dark #bq-menu{background:#2b2b2e;color:#f2f2f2;box-shadow:0 8px 30px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08)}\n#bq-menu .bq-item{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}\n#bq-menu .bq-item:active,#bq-menu .bq-item:hover{background:rgba(6,10,38,.06)}\nhtml.dark #bq-menu .bq-item:active,html.dark #bq-menu .bq-item:hover{background:rgba(255,255,255,.1)}\n#bq-menu .bq-item span{flex:1}\n#bq-menu .bq-chev{flex:0 0 auto;width:16px;height:16px;opacity:.6;transition:transform .15s}\n#bq-menu .bq-item.open .bq-chev{transform:rotate(90deg)}\n#bq-menu .bq-sub{margin-left:30px}\n#bq-menu .bq-sub[hidden]{display:none}\n#bq-menu .bq-sep{height:1px;margin:6px 8px;background:rgba(6,10,38,.1)}\nhtml.dark #bq-menu .bq-sep{background:rgba(255,255,255,.12)}\n#bq-menu .bq-mode{display:flex;align-items:center;justify-content:space-between;padding:6px 12px 8px;font-size:13px;opacity:.9}\n#bq-menu .bq-mode div{display:flex;gap:4px;padding:2px;border-radius:999px;background:rgba(6,10,38,.06)}\nhtml.dark #bq-menu .bq-mode div{background:rgba(255,255,255,.1)}\n#bq-menu .bq-mode button{border:0;border-radius:999px;padding:5px 12px;background:transparent;color:inherit;font:inherit;cursor:pointer}\n#bq-menu .bq-mode button.on{background:#615ced;color:#fff}\n#bq-overlay{position:fixed;inset:0;z-index:2147483100;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;background:rgba(0,0,0,.4);font-family:inherit}\n.bq-card{width:100%;max-width:440px;padding:18px;border-radius:18px;background:#fff;color:#1d1d1f;box-shadow:0 12px 40px rgba(0,0,0,.25);font-size:14px}\nhtml.dark .bq-card{background:#2b2b2e;color:#f2f2f2}\n.bq-title{margin-bottom:12px;font-size:16px;font-weight:600}\n.bq-input{display:block;box-sizing:border-box;width:100%;margin-bottom:10px;padding:11px 12px;border:1px solid rgba(6,10,38,.18);border-radius:10px;background:transparent;color:inherit;font:inherit;outline:none}\n.bq-input:focus{border-color:#615ced}\nhtml.dark .bq-input{border-color:rgba(255,255,255,.2)}\n.bq-check{display:flex;align-items:center;gap:8px;margin-bottom:10px}\n.bq-check input[type=checkbox]{width:16px;height:16px}\n.bq-check span{flex:1}\n.bq-num{width:64px;padding:6px 8px;border:1px solid rgba(6,10,38,.18);border-radius:8px;background:transparent;color:inherit;font:inherit}\nhtml.dark .bq-num{border-color:rgba(255,255,255,.2)}\n.bq-status{min-height:18px;margin-bottom:10px;font-size:13px;opacity:.75;word-break:break-word}\n.bq-status.bq-err{color:#d93025;opacity:1}\n.bq-actions{display:flex;justify-content:flex-end;gap:8px}\n.bq-btn{padding:9px 16px;border:0;border-radius:10px;background:rgba(6,10,38,.07);color:inherit;font:inherit;cursor:pointer}\nhtml.dark .bq-btn{background:rgba(255,255,255,.12)}\n.bq-btn.bq-primary{background:#615ced;color:#fff}\n.bq-btn:disabled{opacity:.5}\n#bq-toast{position:fixed;left:50%;bottom:96px;z-index:2147483200;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:12px;background:#1d1d1f;color:#fff;font-size:13px;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .2s;word-break:break-word}\n#bq-toast.show{opacity:1}\n#bq-toast.bq-err{background:#d93025}\n.share-logo-content{display:none!important}\nhtml{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}\nbody{touch-action:manipulation}\n*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}\nhtml.mobile .sidebar-wrapper .sidebar:not(.sidebar--collapsed),\nhtml.mobile .sidebar-wrapper .sidebar__body {\n  width: 14rem !important;\n  max-width: 14rem !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar,\nhtml.mobile .sidebar-wrapper .sidebar__body,\nhtml.mobile .sidebar-user {\n  background: var(--background-primary) !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__body {\n  display: flex !important;\n  flex-direction: column !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__list {\n  scrollbar-width: none !important;\n  scrollbar-gutter: auto !important;\n}\nhtml.mobile .sidebar-wrapper .sidebar__list::-webkit-scrollbar {\n  display: none !important;\n}\nhtml.mobile .sidebar-entry-fixed-list {\n  display: contents !important;\n}\nhtml.mobile .sidebar-temporary {\n  order: -3 !important;\n  flex: none !important;\n  height: 2.6rem !important;\n  margin: 0 !important;\n  padding: 0 .95rem !important;\n  justify-content: flex-end !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-temporary .search-container,\nhtml.mobile .sidebar-temporary .chat-search {\n  position: static !important;\n  width: auto !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-mobile {\n  height: 2.6rem !important;\n  padding: 0 !important;\n  gap: 0 !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-icon-other {\n  font-size: 1rem !important;\n}\nhtml.mobile .sidebar-temporary .chat-search-input {\n  position: absolute !important;\n  top: 0 !important;\n  bottom: 0 !important;\n  right: .4rem !important;\n  left: auto !important;\n  width: 3rem !important;\n  opacity: 0 !important;\n  visibility: visible !important;\n}\nhtml.mobile .sidebar-temporary:focus-within,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) {\n  justify-content: stretch !important;\n  padding: 0 .6rem !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .search-container,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .search-container,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .search-container,\nhtml.mobile .sidebar-temporary:focus-within .chat-search,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search {\n  width: 100% !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .chat-search-mobile,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search-mobile,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search-mobile {\n  height: 2.1rem !important;\n  padding: 0 .625rem !important;\n  gap: .5rem !important;\n  border-radius: .6rem !important;\n  background: var(--background-capsule) !important;\n}\nhtml.mobile .sidebar-temporary:focus-within .chat-search-input,\nhtml.mobile .sidebar-temporary.sidebar-temporary-focus .chat-search-input,\nhtml.mobile .sidebar-temporary:has(.chat-search-input:not(:placeholder-shown)) .chat-search-input {\n  position: static !important;\n  width: 100% !important;\n  opacity: 1 !important;\n  font-size: .7rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item,\nhtml.mobile .sidebar-entry-list__item {\n  height: 2.2rem !important;\n  max-height: 2.2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n  gap: .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .sidebar-entry-list {\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__icon,\nhtml.mobile .sidebar-entry-list__icon {\n  font-size: .85rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__text,\nhtml.mobile .sidebar-entry-list__text {\n  font-size: .7rem !important;\n  font-weight: 500 !important;\n  line-height: 1.3 !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"New Chat\"] {\n  height: 2.25rem !important;\n  max-height: 2.25rem !important;\n  margin: .1rem .45rem .35rem !important;\n  justify-content: center !important;\n  gap: .4rem !important;\n  border-radius: .75rem !important;\n  background: color-mix(in srgb, var(--text-primary) 6%, transparent) !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"New Chat\"] .sidebar-entry-fixed-list__text {\n  flex: none !important;\n  font-size: .75rem !important;\n}\nhtml.mobile .sidebar-entry-fixed-list__item[aria-label=\"My Library\"]::after {\n  content: \"\";\n  flex: none;\n  width: .38rem;\n  height: .38rem;\n  margin-right: .3rem;\n  border-top: .09rem solid currentColor;\n  border-right: .09rem solid currentColor;\n  transform: rotate(45deg);\n  opacity: .45;\n}\nhtml.mobile .sidebar-nav__section {\n  margin-top: .25rem !important;\n}\nhtml.mobile .project-container .project-list-title {\n  height: 2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n}\nhtml.mobile .project-container .project-list-title .project-list-title-text {\n  font-size: .66rem !important;\n  color: var(--text-caption) !important;\n}\nhtml.mobile .project-container .project-list-title .project-title-right-icon {\n  font-size: .8rem !important;\n  padding: 0 !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-header-mobile {\n  width: auto !important;\n  height: 2.2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-header .project-item-left {\n  gap: .55rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-icon-content {\n  width: .85rem !important;\n  height: .85rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-icon,\nhtml.mobile .project-container .project-list .project-item .project-item-icon-emoji {\n  font-size: .85rem !important;\n}\nhtml.mobile .project-container .project-list .project-item .project-item-text {\n  font-size: .7rem !important;\n  font-weight: 500 !important;\n}\nhtml.mobile .sidebar-nav {\n  padding: 0 !important;\n}\nhtml.mobile .folder-button {\n  width: calc(100% - .8rem) !important;\n  height: 2rem !important;\n  margin: 0 .4rem !important;\n  padding: 0 .55rem !important;\n}\nhtml.mobile .folder-name {\n  font-size: .66rem !important;\n}\nhtml.mobile .folder-button-icon-container-icon {\n  font-size: .8rem !important;\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-nav__chats,\nhtml.mobile .sidebar-nav__pinned {\n  gap: 0 !important;\n  padding: 0 !important;\n}\nhtml.mobile .sidebar-nav__time {\n  margin: .35rem 0 .1rem !important;\n  padding: 0 .95rem !important;\n  font-size: .56rem !important;\n}\nhtml.mobile .chat-item-drag {\n  box-sizing: border-box !important;\n  padding: 0 .4rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-link-mobile {\n  display: flex !important;\n  align-items: center !important;\n  height: 2.2rem !important;\n  padding: 0 2rem 0 .55rem !important;\n  border-radius: .45rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-link-mobile .chat-item-drag-link-content-tip-text {\n  max-width: 100% !important;\n  font-size: .68rem !important;\n  line-height: 1.3 !important;\n  font-weight: 500 !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-web {\n  right: .75rem !important;\n}\nhtml.mobile .chat-item-drag .chat-item-drag-web .chat-item-drag-web-default-btn {\n  color: var(--text-caption) !important;\n}\nhtml.mobile .sidebar-user {\n  order: 99 !important;\n  flex: none !important;\n  height: auto !important;\n  padding: 0 0 env(safe-area-inset-bottom, 0px) !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile {\n  height: 3.5rem !important;\n  padding: 0 .95rem !important;\n  background: transparent !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-content-left {\n  margin-right: .6rem !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-img {\n  width: 1.8rem !important;\n  height: 1.8rem !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-text-pad {\n  font-size: .78rem !important;\n  font-weight: 600 !important;\n}\nhtml.mobile .sidebar-user .user-content .user-menu-btn-mobile .user-menu-btn-icon {\n  display: none !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control {\n  gap: .45rem !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item {\n  height: 3.4rem !important;\n  padding: .4rem !important;\n  gap: .2rem !important;\n  border-radius: .5rem !important;\n  background: color-mix(in srgb, var(--text-primary) 7%, var(--background-light-gray)) !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item .mode-selector-drawer-control-item-icon {\n  font-size: 1.1rem !important;\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item::after {\n  font-size: .56rem;\n  font-weight: 500;\n  line-height: 1;\n  color: var(--character-primary-text);\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item-disabled::after {\n  color: var(--character-quaternary-text);\n}\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(1)::after { content: \"Camera\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(2)::after { content: \"Photos\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(3)::after { content: \"Video\"; }\n.mode-selector-drawer .mode-selector-drawer-control .mode-selector-drawer-control-item:nth-child(4)::after { content: \"Files\"; }\n.sidebar-wrapper,\n.sidebar-wrapper *,\n.sidebar-wrapper *::before,\n.sidebar-wrapper *::after,\n.sidebar-wrapper__mask,\n.sidebar-header-wrapper,\n.sidebar-header-wrapper * {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n  animation-duration: 1ms !important;\n  animation-delay: 0s !important;\n}\n.sidebar-wrapper .sidebar {\n  contain: layout paint style;\n}\n[class*=\"qwen-chat-v2-\"][class*=\"-enter\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-leave\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-appear\"],\n[class*=\"qwen-chat-v2-\"][class*=\"-motion\"],\n.qwen-chat-v2-dropdown-menu-popup,\n.qwen-chat-v2-dropdown-menu-popup *,\n.qwen-chat-v2-popover,\n.qwen-chat-v2-popover *,\n.qwen-chat-v2-drawer,\n.qwen-chat-v2-drawer *,\n.qwen-chat-v2-modal,\n.qwen-chat-v2-modal *,\n.ant-modal-mask,\n.ant-drawer-mask {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n  animation-duration: 1ms !important;\n  animation-delay: 0s !important;\n}\n.message-input-wrapper,\n.message-input-wrapper *,\n.message-input-container-area,\n.message-input-container-area * {\n  transition-duration: 1ms !important;\n  transition-delay: 0s !important;\n}\nbutton,\n[role=\"button\"],\n[role=\"option\"],\n.sidebar-toggle-button,\n.sidebar-toggle-icon,\n.sidebar-entry-list__item,\n.sidebar-entry-fixed-list__item,\n.message-input-container-area * {\n  touch-action: manipulation;\n  -webkit-tap-highlight-color: transparent;\n}\n\nhtml.bq-pick .mode-selector-drawer {\n  opacity: 0 !important;\n  pointer-events: none !important;\n}\nhtml.bq-pick .mode-selector-drawer,\nhtml.bq-pick .mode-selector-drawer * {\n  visibility: hidden !important;\n  transition: none !important;\n  animation: none !important;\n}\n";var add=function(){var t=document.head||document.documentElement;if(!t){setTimeout(add,10);return;}if(document.getElementById("bq-style"))return;var s=document.createElement("style");s.id="bq-style";s.textContent=css;t.appendChild(s);};var go=function(){var d=document.documentElement;if(!d){setTimeout(go,10);return;}add();new MutationObserver(add).observe(d,{childList:true});};go();})();
+;["BQ","__bqApi","__bqLoaded","__bqBack","__bqPickEnd"].forEach(function(k){try{var d=Object.getOwnPropertyDescriptor(window,k);if(d&&d.configurable&&"value" in d)Object.defineProperty(window,k,{value:d.value,writable:true,configurable:true,enumerable:false});}catch(e){}});
 })();

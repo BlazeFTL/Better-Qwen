@@ -112,6 +112,16 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
   let cur = null;
 
   const IDLE = 1200;
+  let genAt = 0;
+  let genVal = false;
+  const gen = () => {
+    const n = performance.now();
+    if (n - genAt > 150) {
+      genVal = !!document.querySelector('.stop-button,.icon-stop');
+      genAt = n;
+    }
+    return genVal;
+  };
   const S = new WeakMap();
   const bodyOf = pre => pre.querySelector(':scope > .qwen-markdown-code-body');
   const streaming = pre => !!pre.querySelector('.qwen-markdown-code-body-streaming');
@@ -141,12 +151,11 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     const h = body.scrollHeight;
     if (s.h > 0 && h > s.h + 2) s.t = now;
     s.h = h;
-    const cls = streaming(pre);
     clearTimeout(s.timer);
-    if (cls || now - s.t < IDLE) {
+    if (gen() && (streaming(pre) || now - s.t < IDLE)) {
       if (pre.dataset.ftlLive !== '1') pre.dataset.ftlLive = '1';
       tail(pre, body, s);
-      if (!cls) s.timer = setTimeout(() => upd(pre), IDLE + 50);
+      s.timer = setTimeout(() => upd(pre), 500);
     } else if (pre.dataset.ftlLive === '1') {
       delete pre.dataset.ftlLive;
       if (pre.dataset.ftlFull !== '1') body.scrollTop = 0;

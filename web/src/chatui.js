@@ -102,18 +102,47 @@ html.mobile .smrm-pagination{margin-top:4px}
 
   const BOX = '.response-message-footer .qwen-chat-package-comp-new-action-control-icons';
 
+  const nativeHas = (foot, a) => {
+    const href = '#' + a[2];
+    for (const u of foot.querySelectorAll('use')) {
+      if (u.closest('.ftl-act')) continue;
+      if ((u.getAttribute('href') || u.getAttribute('xlink:href')) === href) return true;
+    }
+    for (const e of foot.querySelectorAll('[aria-label]')) {
+      if (e.closest('.ftl-act')) continue;
+      if (a[3].test((e.getAttribute('aria-label') || '').trim())) return true;
+    }
+    return false;
+  };
+
   const inject = list => {
-    BQ.find(list, BOX).forEach(box => {
-      if (box.querySelector(':scope > .ftl-act-bad')) return;
-      ACTS.forEach(([key, label, icon]) => {
-        if (box.querySelector(`:scope > .ftl-act-${key}`)) return;
+    const set = new Set(BQ.find(list, BOX));
+    BQ.up(list, BOX).forEach(b => set.add(b));
+    set.forEach(box => {
+      const foot = box.closest('.response-message-footer') || box;
+      ACTS.forEach(a => {
+        const [key, label, icon] = a;
+        const cur = box.querySelector(`:scope > .ftl-act-${key}`);
+        if (nativeHas(foot, a)) {
+          if (cur) cur.remove();
+          return;
+        }
+        if (cur) return;
         const d = document.createElement('div');
         d.setAttribute('role', 'button');
         d.setAttribute('aria-label', label);
         d.tabIndex = 0;
         d.className = `qwen-chat-package-comp-new-action-control-container ftl-act ftl-act-${key}`;
         d.innerHTML = `<span role="img" aria-hidden="true" class="anticon qwen-chat-package-comp-new-action-control-icon">${svg(icon)}</span>`;
-        box.appendChild(d);
+        const copy =
+          key === 'voice' &&
+          Array.from(box.children).find(
+            c =>
+              !c.classList.contains('ftl-act') &&
+              (c.querySelector('use[href="#appicon-copy"]') || /^copy$/i.test(c.getAttribute('aria-label') || ''))
+          );
+        if (copy) copy.after(d);
+        else box.appendChild(d);
       });
     });
   };
