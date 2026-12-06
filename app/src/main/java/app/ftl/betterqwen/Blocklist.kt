@@ -16,20 +16,13 @@ object Blocklist {
         "dw-data-channel-sg.ucweb.com",
         "aplus.qwen.ai",
         "ss.qwen.ai",
-        "mmstat.com",
         "firebase.googleapis.com",
         "firebaseinstallations.googleapis.com",
         "app-measurement.com"
     )
 
-    private val paths = listOf(
-        Pair("chat.qwen.ai", "/scripts/stat.js")
-    )
-
     fun blocked(u: Uri): Boolean {
         val h = (u.host ?: return false).lowercase()
-        if (hosts.any { h == it || h.endsWith(".$it") }) return true
-        val p = u.path ?: return false
-        return paths.any { h == it.first && p.startsWith(it.second) }
+        return hosts.any { h == it || h.endsWith(".$it") }
     }
 }
