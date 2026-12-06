@@ -28,6 +28,8 @@ ${P} .qwen-markdown-code-header-action-item{width:20px!important;height:20px!imp
 ${P} .qwen-markdown-code-collapse-btn{display:none!important}
 ${P} .qwen-markdown-code-body{box-sizing:border-box;border:0!important;border-radius:0!important;padding:${PAD}px 12px ${PAD}px 0!important;background:var(--background-primary,#fff)!important}
 ${P} .qwen-markdown-code-body-streaming code{padding-left:14px}
+${P}[data-ftl-live="1"] .ftl-more{display:none!important}
+${P}[data-ftl-live="1"] .qwen-markdown-code-body::after{display:none!important}
 ${N} .qwen-markdown-code-body{position:relative;max-height:var(--ftl-h,250px)!important;overflow:hidden!important}
 ${N} .qwen-markdown-code-horizontal-scroll-proxy{display:none!important}
 ${LONG}:not([data-ftl-full="1"]) .qwen-markdown-code-body::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(to bottom,transparent,var(--background-primary,#fff));pointer-events:none;z-index:5}
@@ -109,6 +111,49 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
 
   let cur = null;
 
+  const IDLE = 1200;
+  const S = new WeakMap();
+  const bodyOf = pre => pre.querySelector(':scope > .qwen-markdown-code-body');
+  const streaming = pre => !!pre.querySelector('.qwen-markdown-code-body-streaming');
+
+  const tail = (pre, body, s) => {
+    if (pre.dataset.ftlFull === '1' && body.scrollTop < s.top - 6) return;
+    body.scrollTop = body.scrollHeight;
+    s.top = body.scrollTop;
+  };
+
+  const upd = pre => {
+    const body = bodyOf(pre);
+    if (!body || !pre.isConnected) return;
+    let s = S.get(pre);
+    if (!s) {
+      s = { h: body.scrollHeight, t: -1e9, top: 0, timer: 0, raf: 0 };
+      S.set(pre, s);
+      new MutationObserver(() => {
+        if (s.raf) return;
+        s.raf = requestAnimationFrame(() => {
+          s.raf = 0;
+          upd(pre);
+        });
+      }).observe(pre, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    }
+    const now = performance.now();
+    const h = body.scrollHeight;
+    if (s.h > 0 && h > s.h + 2) s.t = now;
+    s.h = h;
+    const cls = streaming(pre);
+    clearTimeout(s.timer);
+    if (cls || now - s.t < IDLE) {
+      if (pre.dataset.ftlLive !== '1') pre.dataset.ftlLive = '1';
+      tail(pre, body, s);
+      if (!cls) s.timer = setTimeout(() => upd(pre), IDLE + 50);
+    } else if (pre.dataset.ftlLive === '1') {
+      delete pre.dataset.ftlLive;
+      if (pre.dataset.ftlFull !== '1') body.scrollTop = 0;
+      s.top = body.scrollTop;
+    }
+  };
+
   const pop = pre => {
     const layers = [
       pre.querySelector(':scope > .qwen-markdown-code-body'),
@@ -140,6 +185,14 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     pre.dataset.ftlFull = '1';
     cur = pre;
     pop(pre);
+    if (pre.dataset.ftlLive === '1')
+      requestAnimationFrame(() => {
+        const b = bodyOf(pre);
+        const s = S.get(pre);
+        if (!b || !s) return;
+        b.scrollTop = b.scrollHeight;
+        s.top = b.scrollTop;
+      });
     try {
       const s = history.state;
       history.pushState({ ...(s && typeof s === 'object' ? s : {}), ftlFull: 1 }, '');
@@ -153,6 +206,12 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
     unpop(pre);
     delete pre.dataset.ftlFull;
     pre.style.height = '';
+    const b = bodyOf(pre);
+    const s = S.get(pre);
+    if (b) {
+      b.scrollTop = pre.dataset.ftlLive === '1' ? b.scrollHeight : 0;
+      if (s) s.top = b.scrollTop;
+    }
     if (!viaPop) {
       try {
         if (history.state && history.state.ftlFull) history.back();
@@ -202,6 +261,7 @@ ${F} .qwen-markdown-code-horizontal-scroll-proxy{position:fixed!important;left:0
       if (!header.querySelector('.ftl-back')) header.insertBefore(makeBack(), header.firstChild);
       if (!actions.querySelector('.ftl-btn')) actions.appendChild(makeBtn());
       if (!pre.querySelector(':scope > .ftl-more')) pre.appendChild(makeMore());
+      upd(pre);
       if (pre.dataset.ftlFull === '1' || pre.dataset.ftlLong === '1') return;
       todo.push([pre, body]);
     });
