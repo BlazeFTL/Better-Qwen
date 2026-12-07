@@ -232,5 +232,72 @@ html.mobile .smrm-pagination{margin-top:4px}
     true
   );
 
+  const SEND = ".chat-prompt-send-button,.message-input-right-button-send,.send-button,.stop-button";
+  const SEND_LIVE =
+    ".message-input-wrapper .chat-prompt-send-button .send-button,.message-input-wrapper .chat-prompt-send-button .stop-button";
+  let tap = null;
+
+  const sendHit = e => {
+    const t = e.target;
+    return t && t.closest && t.closest(".message-input-wrapper") && t.closest(SEND) ? t : null;
+  };
+
+  document.addEventListener(
+    "pointerdown",
+    e => {
+      if (e.pointerType === "mouse") return;
+      const t = sendHit(e);
+      tap = t ? { t, x: e.clientX, y: e.clientY, at: Date.now(), hit: false } : null;
+    },
+    true
+  );
+
+  document.addEventListener(
+    "mousedown",
+    e => {
+      if (sendHit(e)) e.preventDefault();
+    },
+    true
+  );
+
+  document.addEventListener(
+    "click",
+    e => {
+      if (!sendHit(e)) return;
+      if (tap) tap.hit = true;
+      const ta = document.activeElement;
+      if (ta && ta.classList && ta.classList.contains("message-input-textarea")) setTimeout(() => ta.blur(), 80);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "pointerup",
+    e => {
+      const s = tap;
+      if (!s || e.pointerType === "mouse") return;
+      if (Math.abs(e.clientX - s.x) > 12 || Math.abs(e.clientY - s.y) > 12 || Date.now() - s.at > 700) {
+        tap = null;
+        return;
+      }
+      setTimeout(() => {
+        if (tap !== s) return;
+        tap = null;
+        if (s.hit) return;
+        const b = s.t.isConnected ? s.t : document.querySelector(SEND_LIVE);
+        if (b) b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+      }, 120);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "pointercancel",
+    () => {
+      tap = null;
+    },
+    true
+  );
+
   BQ.watch(inject);
 })();
