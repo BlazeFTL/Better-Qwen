@@ -385,3 +385,11 @@ html.bq-pick .mode-selector-drawer * {
   transition-duration: .18s !important;
   transition-timing-function: ease-out !important;
 }
+
+.qwen-chat-message {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 400px;
+}
+.ant-drawer-content-wrapper {
+  transition-duration: .18s !important;
+}
