@@ -380,10 +380,15 @@ html.bq-pick .mode-selector-drawer * {
   animation: none !important;
 }
 
-.mode-selector-drawer .ant-drawer-content-wrapper,
+.mode-selector-drawer .ant-drawer-content-wrapper {
+  transition: transform .18s ease-out !important;
+}
 .mode-selector-drawer .ant-drawer-mask {
-  transition-duration: .18s !important;
-  transition-timing-function: ease-out !important;
+  transition: opacity .18s ease-out !important;
+}
+.mode-selector-drawer .ant-drawer-content,
+.mode-selector-drawer .ant-drawer-body {
+  transition: none !important;
 }
 
 .qwen-chat-message {
@@ -391,5 +396,5 @@ html.bq-pick .mode-selector-drawer * {
   contain-intrinsic-size: auto 400px;
 }
 .ant-drawer-content-wrapper {
-  transition-duration: .18s !important;
+  transition: transform .18s ease-out !important;
 }
