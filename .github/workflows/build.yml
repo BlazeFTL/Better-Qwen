@@ -9,9 +9,17 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Release (bump version and publish)"
+        description: "Make a release"
         type: boolean
         default: false
+      bump:
+        description: "Bump version"
+        type: boolean
+        default: true
+      shrink:
+        description: "Shrink APK (R8, resources)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -19,6 +27,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      DO_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
+      DO_BUMP: ${{ github.event_name != 'workflow_dispatch' || inputs.bump }}
+      DO_SHRINK: ${{ github.event_name != 'workflow_dispatch' || inputs.shrink }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,20 +47,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "9.9.4"
 
       - name: Bundle JS
         run: node scripts/build-js.js
 
       - name: Resolve version
         id: v
-        env:
-          DO_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
         run: |
           LAST="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           if [ -z "$LAST" ]; then
             NEXT="1.0.0"
-          else
+          elif [ "$DO_BUMP" = "true" ]; then
             IFS=. read -r MA MI PA <<< "${LAST#v}"
             if [ "$PA" -ge 9 ]; then
               PA=0
@@ -62,6 +72,8 @@ jobs:
               PA=$((PA + 1))
             fi
             NEXT="$MA.$MI.$PA"
+          else
+            NEXT="${LAST#v}"
           fi
           if [ "$DO_RELEASE" = "true" ]; then
             VERSION="$NEXT"
@@ -75,7 +87,7 @@ jobs:
         env:
           VERSION: ${{ steps.v.outputs.version }}
           CODE: ${{ github.run_number }}
-        run: gradle assembleRelease -PappVersion="$VERSION" -PappCode="$CODE" --no-daemon
+        run: gradle assembleRelease -PappVersion="$VERSION" -PappCode="$CODE" -Pshrink="$DO_SHRINK" --no-daemon
 
       - name: Verify signing key
         run: |
@@ -93,11 +105,46 @@ jobs:
           path: BetterQwen-${{ steps.v.outputs.version }}.apk
           archive: false
 
+      - name: Changelog
+        if: env.DO_RELEASE == 'true'
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          PREV="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | sort -V | tail -n 1 || true)"
+          {
+            echo "## What's changed"
+            if [ -z "$PREV" ]; then
+              echo "- Initial release"
+            else
+              git log --no-merges --pretty='%s' "$PREV..HEAD" \
+                | grep -vE '^(Upload [0-9]+ file|Add files via upload|(Update|Create|Delete) [^ ]+$)' \
+                | awk '!seen[$0]++ { print "- " $0 }' || true
+              echo
+              echo "## Files"
+              git diff --name-status --no-renames "$PREV" HEAD -- . ':(exclude)app/src/main/assets/bq.js' \
+                | awk -F'\t' '{ s = $1 == "A" ? "Added" : ($1 == "D" ? "Removed" : "Changed"); printf "- %s `%s`\n", s, $2 }'
+              echo
+              echo "**Full changelog:** $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$PREV...$TAG"
+            fi
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Move existing tag
+        if: env.DO_RELEASE == 'true'
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push -f origin "refs/tags/$TAG"
+          fi
+
       - name: Release
-        if: github.event_name == 'workflow_dispatch' && inputs.release
+        if: env.DO_RELEASE == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: Better Qwen ${{ steps.v.outputs.tag }}
+          body_path: notes.md
           files: BetterQwen-${{ steps.v.outputs.version }}.apk

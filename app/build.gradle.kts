@@ -1,10 +1,10 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 val appVersion: String = (project.findProperty("appVersion") as String?) ?: "1.0"
 val appCode: Int = (project.findProperty("appCode") as String?)?.toIntOrNull() ?: 1
+val shrink: Boolean = (project.findProperty("shrink") as String?)?.toBoolean() ?: true
 
 android {
     namespace = "app.ftl.betterqwen"
@@ -33,7 +33,9 @@ android {
         }
         release {
             signingConfig = signingConfigs.getByName("ftl")
-            isMinifyEnabled = false
+            isMinifyEnabled = shrink
+            isShrinkResources = shrink
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -42,8 +44,30 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    androidResources {
+        if (shrink) localeFilters += "en"
+    }
+
+    packaging {
+        dex {
+            useLegacyPackaging = shrink
+        }
+        resources {
+            if (shrink) {
+                excludes += setOf(
+                    "META-INF/*.version",
+                    "META-INF/**/*.kotlin_module",
+                    "kotlin/**",
+                    "DebugProbesKt.bin",
+                    "kotlin-tooling-metadata.json"
+                )
+            }
+        }
+    }
+
+    dependenciesInfo {
+        includeInApk = !shrink
+        includeInBundle = !shrink
     }
 
     lint {

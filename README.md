@@ -13,7 +13,7 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
 ![WebView](https://img.shields.io/badge/WebView-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
-![Gradle](https://img.shields.io/badge/Gradle-8.10-02303A?style=flat-square&logo=gradle&logoColor=white)
+![Gradle](https://img.shields.io/badge/Gradle-9.9-02303A?style=flat-square&logo=gradle&logoColor=white)
 ![Signed](https://img.shields.io/badge/Signed-stable%20key-615CED?style=flat-square)
 
 <br>
@@ -183,8 +183,14 @@ flowchart LR
 
 **With GitHub Actions**
 
-1. Push to `main` builds a signed `-dev` APK, uploaded as a direct (unzipped) artifact.
-2. To release, run **Build and release** from the Actions tab and tick **Release**. The version bumps automatically (`v1.0.0` → `v1.0.9` → `v1.1.0`) and `BetterQwen-<version>.apk` is attached to the release.
+1. Push to `main` builds a signed, shrunk `-dev` APK, uploaded as a direct (unzipped) artifact.
+2. To build manually, open **Actions → Build and release → Run workflow**.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| Make a release | off | Publishes a release with the APK and an auto changelog |
+| Bump version | on | `v1.0.0` → `v1.0.9` → `v1.1.0`. Off: reuses the latest version and replaces that release's APK |
+| Shrink APK | on | R8, resource shrinking, compressed dex, English-only resources |
 
 **Locally**
 
@@ -193,7 +199,7 @@ node scripts/build-js.js
 gradle assembleRelease -PappVersion=1.0.0 -PappCode=1
 ```
 
-Requires JDK 17, Node 24 and Gradle 8.10.
+Requires JDK 17, Node 24 and Gradle 9.9.4.
 
 <br>
 
