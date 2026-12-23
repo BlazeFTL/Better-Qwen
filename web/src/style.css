@@ -379,3 +379,9 @@ html.bq-pick .mode-selector-drawer * {
   transition: none !important;
   animation: none !important;
 }
+
+.mode-selector-drawer .ant-drawer-content-wrapper,
+.mode-selector-drawer .ant-drawer-mask {
+  transition-duration: .18s !important;
+  transition-timing-function: ease-out !important;
+}
