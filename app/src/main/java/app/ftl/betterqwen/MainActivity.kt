@@ -15,6 +15,7 @@ import android.provider.MediaStore
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -79,6 +80,8 @@ class MainActivity : AppCompatActivity() {
     private var captureFile: File? = null
     private var cameraOk: (() -> Unit)? = null
     private var cameraFail: (() -> Unit)? = null
+    private var lastUrl = HOME
+    private var rendererGone = false
 
     private fun pickEnd(ok: Boolean) {
         web.evaluateJavascript("(function(){try{window.__bqPickEnd&&window.__bqPickEnd($ok)}catch(e){}})()", null)
@@ -271,6 +274,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         web.webViewClient = object : WebViewClient() {
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                if (url != null && url.startsWith(HOME)) lastUrl = url
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                rendererGone = true
+                root.removeView(web)
+                web.destroy()
+                recreate()
+                return true
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url ?: return false
                 val scheme = u.scheme ?: ""
@@ -379,16 +394,16 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState != null) {
-            web.restoreState(savedInstanceState)
-        } else {
-            web.loadUrl(HOME)
+        if (savedInstanceState != null) lastUrl = savedInstanceState.getString(STATE_URL) ?: HOME
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
+            web.loadUrl(lastUrl)
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        if (!rendererGone) web.saveState(outState)
+        outState.putString(STATE_URL, lastUrl)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -400,17 +415,19 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         CookieManager.getInstance().flush()
-        web.onPause()
+        if (!rendererGone) web.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        if (!rendererGone) web.onResume()
     }
 
     override fun onDestroy() {
-        root.removeView(web)
-        web.destroy()
+        if (!rendererGone) {
+            root.removeView(web)
+            web.destroy()
+        }
         super.onDestroy()
     }
 
@@ -421,6 +438,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val HOME = "https://chat.qwen.ai/"
+        private const val STATE_URL = "url"
         private val ALLOWED = listOf(
             "qwen.ai", "qwenlm.ai", "aliyun.com", "alibabacloud.com", "alibaba.com",
             "google.com", "gstatic.com", "github.com", "apple.com", "microsoft.com", "live.com"
