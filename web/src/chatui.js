@@ -62,6 +62,11 @@ html.mobile .message-input-wrapper .record-btn .microphone-icon,html.mobile .mes
 html.mobile .message-input-wrapper .message-input-right-button .message-input-right-button-send,html.mobile .message-input-wrapper .chat-prompt-send-button .send-button,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button{width:var(--bq-btn)!important;height:var(--bq-btn)!important;min-width:var(--bq-btn)!important}
 html.mobile .message-input-wrapper .chat-prompt-send-button .send-button .icon-send,html.mobile .message-input-wrapper .chat-prompt-send-button .stop-button .icon-stop,html.mobile .message-input-wrapper .omb__icon{font-size:16px!important}
 html.mobile .message-input-wrapper .message-input-right-button-video-credits{height:var(--bq-btn)!important}
+html.mobile .message-input-wrapper .bq-plus{position:relative;width:24px;height:24px;min-width:24px;box-shadow:inset 0 0 0 1.4px currentColor}
+html.mobile .message-input-wrapper .bq-plus::after{content:"";position:absolute;inset:-4px}
+html.mobile .message-input-wrapper .bq-plus svg{width:14px;height:14px}
+html.mobile .message-input-wrapper .mms-trigger,html.mobile .message-input-wrapper .mms-trigger__name{font-size:14px!important;font-weight:500!important;line-height:20px!important}
+html.mobile .message-input-wrapper .mms-trigger__icon{font-size:12px!important}
 .chat-message-input-fixed .scroll-down-button{padding:4px!important}
 .chat-message-input-fixed .scroll-down-button .scroll-down-button-icon{font-size:18px!important}
 
